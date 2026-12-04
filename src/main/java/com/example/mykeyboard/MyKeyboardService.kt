@@ -29,7 +29,8 @@ private var currentWord: String = ""
         root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
 val tsm = getSystemService(TEXT_SERVICES_MANAGER_SERVICE) as TextServicesManager
-spellChecker = tsm.newSpellCheckerSession(null, Locale.ENGLISH, this, true)        root.setBackgroundColor(Color.parseColor("#1E1E1E"))
+spellChecker = tsm.newSpellCheckerSession(null, Locale.ENGLISH, this, true)
+        root.setBackgroundColor(Color.parseColor("#1E1E1E"))
         root.setPadding(dp(3), dp(3), dp(3), dp(6))
         build()
         return root
