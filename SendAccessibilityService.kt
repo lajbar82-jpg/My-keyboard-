@@ -1,4 +1,4 @@
-package com.example.mykeyboard
+package com.example.src/main/java/com/example/mykeyboard/SendAccessibilityService.kt
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
