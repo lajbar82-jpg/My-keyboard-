@@ -1,4 +1,4 @@
-package com.example.6rDOLLAR
+package com.example.mykeyboard
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.Drawable
@@ -509,30 +509,24 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val a = info.imeOptions and EditorInfo.IME_MASK_ACTION
         return if (a == EditorInfo.IME_ACTION_UNSPECIFIED) EditorInfo.IME_ACTION_NONE else a
     }
-    private fun fieldText(ic: InputConnection): String =
-        (ic.getTextBeforeCursor(1000, 0)?.toString() ?: "") + (ic.getTextAfterCursor(1000, 0)?.toString() ?: "")
-
     private fun pressEnter(ic: InputConnection) {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
     }
 
-    // Send hamesha send: app ka apna action (search/go/done/next) ho to wahi chalta hai.
-    // Agar app me koi action nahi (chat apps), pehle SEND action, phir text na badle to Enter.
+    // 1) Accessibility se app ka "Send" button dabata hai (har chat app me)
+    // 2) Na mile to app ka apna action, warna SEND action / Enter (multiline me Enter nahi, taaki nayi line na bane)
     private fun sendMessage() {
         val ic = currentInputConnection ?: return
         val act = editorAction()
-        if (act != EditorInfo.IME_ACTION_NONE) {
+        val multi = ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        if (SendAccessibilityService.instance?.clickSend() == true) {
+        } else if (act != EditorInfo.IME_ACTION_NONE) {
             ic.performEditorAction(act)
-        } else {
-            val before = fieldText(ic)
+        } else if (multi) {
             ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
-            if (before.isNotEmpty()) {
-                mainHandler.postDelayed({
-                    val c = currentInputConnection
-                    if (c != null && fieldText(c) == before) pressEnter(c)
-                }, 150)
-            }
+        } else {
+            pressEnter(ic)
         }
         currentWord = ""
         clearSuggestions()
