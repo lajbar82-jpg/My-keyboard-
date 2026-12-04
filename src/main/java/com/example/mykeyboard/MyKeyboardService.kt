@@ -22,6 +22,7 @@ import android.view.textservice.SpellCheckerSession.SpellCheckerSessionListener
 import android.view.textservice.SuggestionsInfo
 import android.view.textservice.TextInfo
 import android.view.textservice.TextServicesManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
@@ -360,6 +361,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         val rowH = dp(KEY_H + 2 * V_MARGIN)
+        val prefs = getSharedPreferences("kb", Context.MODE_PRIVATE)
         val title = TextView(this)
         title.text = "Keyboard height"
         title.textSize = 18f
@@ -378,13 +380,42 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             r.addView(value)
             r.addView(actionKey("▲", 1f, textSp = 22f) { changeHeight(KEY_H + 2) })
         })
+
+        // ---- Send button tap position (Yalla Ludo wagera ke liye) ----
+        fun posRow(label: String, key: String): LinearLayout = makeRow { r ->
+            val v = TextView(this)
+            v.text = "$label: ${prefs.getInt(key, 0)}"
+            v.textSize = 18f
+            v.setTextColor(Color.WHITE)
+            v.gravity = Gravity.CENTER
+            v.layoutParams = LinearLayout.LayoutParams(0, rowH, 2f)
+            r.addView(actionKey("-", 1f) {
+                prefs.edit().putInt(key, (prefs.getInt(key, 0) - 10).coerceAtLeast(0)).apply()
+                v.text = "$label: ${prefs.getInt(key, 0)}"
+            })
+            r.addView(v)
+            r.addView(actionKey("+", 1f) {
+                prefs.edit().putInt(key, prefs.getInt(key, 0) + 10).apply()
+                v.text = "$label: ${prefs.getInt(key, 0)}"
+            })
+        }
+        col.addView(posRow("Send X", "send_x"))
+        col.addView(posRow("Send Y", "send_y"))
+        col.addView(makeRow { r ->
+            r.addView(actionKey("Test tap", 1f) {
+                SendAccessibilityService.instance?.tapAt(
+                    prefs.getInt("send_x", 0).toFloat(),
+                    prefs.getInt("send_y", 0).toFloat()
+                )
+            })
+        })
+
         col.addView(makeRow { r ->
             r.addView(actionKey("Reset", 1f) { changeHeight(52) })
             val done = actionKey("Done", 1f) { page = 0; showPage() }
             done.background = dr(dBlue)
             r.addView(done)
         })
-        col.addView(makeRow { r -> r.addView(spacer(1f)) })
         return col
     }
     private fun buildEmoji(): LinearLayout {
@@ -635,19 +666,30 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
     }
 
-    // 1) Accessibility se app ka "Send" button dabata hai (har chat app me)
-    // 2) Na mile to app ka apna action, warna SEND action / Enter (multiline me Enter nahi, taaki nayi line na bane)
+    // 1) Accessibility se app ka "Send" button dabata hai (normal chat apps)
+    // 2) Na mile to saved X/Y par tap gesture (Yalla Ludo jaise games)
+    // 3) Warna app ka apna action / SEND action / Enter
     private fun sendMessage() {
         val ic = currentInputConnection ?: return
-        val act = editorAction()
-        val multi = ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
-        if (SendAccessibilityService.instance?.clickSend() == true) {
-        } else if (act != EditorInfo.IME_ACTION_NONE) {
-            ic.performEditorAction(act)
-        } else if (multi) {
-            ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
-        } else {
-            pressEnter(ic)
+        val prefs = getSharedPreferences("kb", Context.MODE_PRIVATE)
+        val sx = prefs.getInt("send_x", -1)
+        val sy = prefs.getInt("send_y", -1)
+        val svc = SendAccessibilityService.instance
+
+        var done = svc?.clickSend() == true
+        if (!done && svc != null && sx > 0 && sy > 0) {
+            done = svc.tapAt(sx.toFloat(), sy.toFloat())
+        }
+        if (!done) {
+            val act = editorAction()
+            val multi = ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+            if (act != EditorInfo.IME_ACTION_NONE) {
+                ic.performEditorAction(act)
+            } else if (multi) {
+                ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
+            } else {
+                pressEnter(ic)
+            }
         }
         currentWord = ""
         clearSuggestions()
