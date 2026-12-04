@@ -55,13 +55,25 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val suggestRunnable = Runnable {
         if (currentWord.isNotEmpty()) {
-            spellChecker?.getSuggestions(TextInfo(currentWord), 5)
+            updateSuggestions((listOf(currentWord) + localSuggest(currentWord)).distinct().take(3))
+            try { spellChecker?.getSuggestions(TextInfo(currentWord), 5) } catch (e: Exception) {}
         }
     }
     private val dLetter by lazy { keyDrawable(C_LETTER, C_SPECIAL) }
     private val dSpecial by lazy { keyDrawable(C_SPECIAL, C_LETTER) }
     private val dBlue by lazy { keyDrawable(Color.parseColor("#0A84FF"), Color.parseColor("#0063CC")) }
     private val dWhite by lazy { keyDrawable(Color.WHITE, Color.parseColor("#DDDDDD")) }
+    private val words by lazy {
+        try { assets.open("words.txt").bufferedReader().readText().split(Regex("\\s+")).filter { it.isNotEmpty() } }
+        catch (e: Exception) { emptyList<String>() }
+    }
+
+    private fun localSuggest(w: String): List<String> {
+        val p = w.lowercase()
+        val m = words.asSequence().filter { it.startsWith(p) && it != p }.take(3).toList()
+        return if (w[0].isUpperCase()) m.map { it.replaceFirstChar { c -> c.uppercase() } } else m
+    }
+
     private fun dr(base: StateListDrawable): Drawable =
         base.constantState?.newDrawable() ?: base
     private fun dp(v: Int): Int =
@@ -72,6 +84,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         root.setBackgroundColor(C_BG)
         root.isMotionEventSplittingEnabled = true
         root.setPadding(dp(3), dp(2), dp(3), dp(8))
+        try { spellChecker?.close() } catch (e: Exception) {}
         try {
             val tsm = getSystemService(TEXT_SERVICES_MANAGER_SERVICE) as TextServicesManager
             spellChecker = tsm.newSpellCheckerSession(null, Locale.ENGLISH, this, true)
@@ -117,9 +130,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             clearSuggestions()
         }
     }
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
     override fun onFinishInputView(finishingInput: Boolean) {
         hidePreview()
-        mainHandler.removeCallbacks(suggestRunnable)
+        mainHandler.removeCallbacksAndMessages(null)
         super.onFinishInputView(finishingInput)
     }
     override fun onDestroy() {
@@ -186,14 +201,25 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
     private fun updateSuggestions(list: List<String>) {
         lastSuggestions = list
+        val clip = list.isEmpty()
+        val names = listOf("Select all", "Copy", "Paste")
+        val ids = listOf(android.R.id.selectAll, android.R.id.copy, android.R.id.paste)
         for (i in 0 until sugViews.size) {
-            val w = list.getOrNull(i) ?: ""
             val t = sugViews[i]
+            val w = if (clip) names[i] else (list.getOrNull(i) ?: "")
             if (t.text.toString() != w) t.text = w
-            if (w.isNotEmpty()) t.setOnClickListener { pick(w) } else t.setOnClickListener(null)
+            t.setTextColor(if (clip) Color.LTGRAY else Color.WHITE)
+            if (clip) {
+                t.setOnClickListener { currentInputConnection?.performContextMenuAction(ids[i]) }
+            } else if (w.isNotEmpty()) {
+                t.setOnClickListener { pick(w) }
+            } else {
+                t.setOnClickListener(null)
+            }
             t.isClickable = w.isNotEmpty()
         }
     }
+
     private fun clearSuggestions() {
         mainHandler.removeCallbacks(suggestRunnable)
         if (lastSuggestions.isNotEmpty()) updateSuggestions(emptyList())
@@ -214,7 +240,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val list = mutableListOf<String>()
         for (i in 0 until info.suggestionsCount) list.add(info.getSuggestionAt(i))
         val word = currentWord
-        val out = (listOf(word) + list).distinct().take(3)
+        val out = (listOf(word) + localSuggest(word) + list).distinct().take(3)
         mainHandler.post {
             if (currentWord.isNotEmpty() && currentWord == word) updateSuggestions(out)
         }
@@ -461,6 +487,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         var count = 0
         val repeat = object : Runnable {
             override fun run() {
+                if (!t.isPressed) return
                 count++
                 val n = if (count > 14) 3 else if (count > 6) 2 else 1
                 deleteChars(n)
@@ -529,4 +556,3 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         clearSuggestions()
     }
 }
-
