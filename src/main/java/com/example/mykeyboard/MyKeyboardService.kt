@@ -76,7 +76,7 @@ class MyKeyboardService : InputMethodService() {
             r.addView(key(".", 1f) { type(".") })
             r.addView(key("↵", 1.5f) { sendMessage() })
         })
-    }    private fun buildNumbers() {
+    }    private fun buildNumbersOld() {
         root.addView(makeRow { r ->
             for (n in "123") r.addView(key(n.toString(), 1f) { type(n.toString()) })
             r.addView(deleteKey(1f))
@@ -96,7 +96,52 @@ class MyKeyboardService : InputMethodService() {
             r.addView(key("space", 1f) { type(" ") })
         })
     }
+    private fun buildNumbers() {
+        val main = LinearLayout(this)
+        main.orientation = LinearLayout.HORIZONTAL
 
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.VERTICAL
+        left.layoutParams = LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 3f
+        )
+
+        left.addView(makeRow { r ->
+            for (n in "123") r.addView(key(n.toString(), 1f) { type(n.toString()) })
+        })
+        left.addView(makeRow { r ->
+            for (n in "456") r.addView(key(n.toString(), 1f) { type(n.toString()) })
+        })
+        left.addView(makeRow { r ->
+            for (n in "789") r.addView(key(n.toString(), 1f) { type(n.toString()) })
+        })
+        left.addView(makeRow { r ->
+            r.addView(key("abc", 1f) { numbers = false; build() })
+            r.addView(key("0", 1f) { type("0") })
+            r.addView(key(".", 1f) { type(".") })
+        })
+
+        val right = LinearLayout(this)
+        right.orientation = LinearLayout.VERTICAL
+        right.layoutParams = LinearLayout.LayoutParams(0, dp(240), 1f)
+
+        val del = deleteKey(1f)
+        del.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ).apply { setMargins(dp(2), dp(3), dp(2), dp(3)) }
+
+        val sendBig = key("Send ➤", 1f) { sendMessage() }
+        sendBig.setTextColor(Color.parseColor("#1ED38C"))
+        sendBig.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ).apply { setMargins(dp(2), dp(3), dp(2), dp(3)) }
+
+        right.addView(del)
+        right.addView(sendBig)
+        main.addView(left)
+        main.addView(right)
+        root.addView(main)
+    }
     private fun makeRow(fill: (LinearLayout) -> Unit): LinearLayout {
         val r = LinearLayout(this)
         r.orientation = LinearLayout.HORIZONTAL
