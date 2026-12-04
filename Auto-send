@@ -1,0 +1,48 @@
+package com.example.mykeyboard
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+
+object AutoSendManager {
+
+    private const val PREF = "auto_send"
+    private const val KEY_DELAY = "delay"
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var runnable: Runnable? = null
+
+    // Default speed 350ms
+    fun getDelay(context: Context): Long {
+        return context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .getLong(KEY_DELAY, 350)
+    }
+
+    // Speed set karne ke liye (ms mein)
+    fun setDelay(context: Context, ms: Long) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_DELAY, ms)
+            .apply()
+    }
+
+    // Yeh call karo jab bhi koi letter/number type ho
+    fun onType(context: Context) {
+        runnable?.let { handler.removeCallbacks(it) }
+
+        val delay = getDelay(context)
+
+        runnable = Runnable {
+            val service = SendAccessibilityService.instance ?: return@Runnable
+            if (!service.clickSend()) {
+                service.clickYallaLudoSend()
+            }
+        }
+
+        handler.postDelayed(runnable!!, delay)
+    }
+
+    fun cancel() {
+        runnable?.let { handler.removeCallbacks(it) }
+    }
+}
