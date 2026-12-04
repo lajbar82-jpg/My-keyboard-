@@ -122,25 +122,3 @@ class SendAccessibilityService : AccessibilityService() {
         }
         return false
     }
-
-    private fun findAndClickSend(node: AccessibilityNodeInfo?): Boolean {
-        if (node == null) return false
-        val text = node.text?.toString()?.lowercase() ?: ""
-        val desc = node.contentDescription?.toString()?.lowercase() ?: ""
-        val id = node.viewIdResourceName?.lowercase() ?: ""
-        val isSend = text.contains("send") || desc.contains("send") || id.contains("send") ||
-                text == "submit" || desc.contains("submit")
-        if (isSend && performClick(node)) return true
-        for (i in 0 until node.childCount) {
-            if (findAndClickSend(node.getChild(i))) return true
-        }
-        return false
-    }
-}
-fun tapAt(x: Float, y: Float): Boolean {
-    val path = Path().apply { moveTo(x, y) }
-    val gesture = GestureDescription.Builder()
-        .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
-        .build()
-    return dispatchGesture(gesture, null, null)
-}
