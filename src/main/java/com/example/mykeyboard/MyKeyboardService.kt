@@ -14,6 +14,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.textservice.SentenceSuggestionsInfo
 import android.view.textservice.SpellCheckerSession
@@ -506,16 +507,32 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             return EditorInfo.IME_ACTION_NONE
         }
         val a = info.imeOptions and EditorInfo.IME_MASK_ACTION
-        return if (a == EditorInfo.IME_ACTION_UNSPECIFIED) EditorInfo.IME_ACTION_UNSPECIFIED) EditorInfo.IME_ACTION_NONE else a
+        return if (a == EditorInfo.IME_ACTION_UNSPECIFIED) EditorInfo.IME_ACTION_NONE else a
     }
+    private fun fieldText(ic: InputConnection): String =
+        (ic.getTextBeforeCursor(1000, 0)?.toString() ?: "") + (ic.getTextAfterCursor(1000, 0)?.toString() ?: "")
+
+    private fun pressEnter(ic: InputConnection) {
+        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+    }
+
+    // Send hamesha send: app ka apna action (search/go/done/next) ho to wahi chalta hai.
+    // Agar app me koi action nahi (chat apps), pehle SEND action, phir text na badle to Enter.
     private fun sendMessage() {
         val ic = currentInputConnection ?: return
         val act = editorAction()
         if (act != EditorInfo.IME_ACTION_NONE) {
             ic.performEditorAction(act)
         } else {
-            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            val before = fieldText(ic)
+            ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
+            if (before.isNotEmpty()) {
+                mainHandler.postDelayed({
+                    val c = currentInputConnection
+                    if (c != null && fieldText(c) == before) pressEnter(c)
+                }, 150)
+            }
         }
         currentWord = ""
         clearSuggestions()
