@@ -1,5 +1,4 @@
-package com.example.mykeyboard
-
+Package com.example.mykeyboard
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.Drawable
@@ -57,13 +56,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private val H_MARGIN = 1    // horizontal gap (dp)
     private val STRIP_H = 46    // suggestions strip height (dp)
     private val SHOW_PREVIEW = false
-
-    // ---- Idle auto-action & Auto Drop speed (50ms - 800ms) ----
-    // idleMode: 0 = Off, 1 = Auto Send, 2 = Auto Drop (clear text)
-    private var idleMode = 0
-    private var autoDropDelayMs = 400 // Auto Drop speed: 50ms se 800ms tak adjustment
-    private val autoSendDelayMs = 1200L
-    private var hasSessionDraft = false
 
     // ---- Theme colors (applyTheme se set hote hain) ----
     private var curTheme = 0
@@ -127,13 +119,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             try { spellChecker?.getSuggestions(TextInfo(currentWord), 5) } catch (e: Exception) {}
         }
     }
-    private val idleActionRunnable = Runnable {
-        if (idleMode == 0 || !hasSessionDraft) return
-        when (idleMode) {
-            1 -> sendMessage()
-            2 -> dropDraftMessage()
-        }
-    }
 
     // ---- Dictionary (assets/words.txt) : sorted array + binary search ----
     @Volatile private var wordArr: Array<String> = emptyArray()
@@ -173,6 +158,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             val mid = (lo + hi) ushr 1
             if (arr[mid] < p) lo = mid + 1 else hi = mid
         }
+        // prefix wale words me se sab se chhote 3 (common words aksar chhote hote hain)
         val best = ArrayList<String>(4)
         var i = lo
         while (i < arr.size && arr[i].startsWith(p)) {
@@ -208,47 +194,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         dShiftOn = keyDrawable(col(t.accent), col(t.accentPressed))
     }
 
-    private fun onTypingActivity(countsAsDraft: Boolean = true) {
-        if (countsAsDraft) {
-            hasSessionDraft = true
-            scheduleIdleAction()
-        }
-    }
-
-    private fun scheduleIdleAction() {
-        mainHandler.removeCallbacks(idleActionRunnable)
-        if (!hasSessionDraft) return
-        when (idleMode) {
-            1 -> mainHandler.postDelayed(idleActionRunnable, autoSendDelayMs)
-            2 -> {
-                val dropDelay = autoDropDelayMs.coerceIn(50, 800).toLong()
-                mainHandler.postDelayed(idleActionRunnable, dropDelay)
-            }
-        }
-    }
-
-    private fun cancelIdleAction() {
-        mainHandler.removeCallbacks(idleActionRunnable)
-        hasSessionDraft = false
-    }
-
-    private fun dropDraftMessage() {
-        val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(500, 0)?.toString() ?: ""
-        val after = ic.getTextAfterCursor(500, 0)?.toString() ?: ""
-        if (before.isNotEmpty() || after.isNotEmpty()) {
-            ic.deleteSurroundingText(before.length, after.length)
-        }
-        currentWord = ""
-        clearSuggestions()
-        cancelIdleAction()
-    }
-
     override fun onCreateInputView(): View {
         val prefs = getSharedPreferences("kb", Context.MODE_PRIVATE)
         KEY_H = prefs.getInt("key_h", 52)
-        idleMode = prefs.getInt("idle_mode", 0).coerceIn(0, 2)
-        autoDropDelayMs = prefs.getInt("auto_drop_delay_ms", 400).coerceIn(50, 800)
         applyTheme(prefs.getInt("theme", 0))
         root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -266,7 +214,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         build()
         return root
     }
-
     private fun build() {
         hidePreview()
         root.setBackgroundColor(C_BG)
@@ -288,15 +235,13 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         root.addView(n)
         root.addView(e)
         root.addView(s)
-        clearSuggestions()
+        updateSuggestions(lastSuggestions)
         showPage()
         refreshShift()
     }
-
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         currentWord = ""
-        cancelIdleAction()
         val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
         shiftState =
             if (before.isBlank() || (before.length == 2 && before[1] == ' ' && before[0] in ".!?")) 1 else 0
@@ -308,31 +253,25 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             clearSuggestions()
         }
     }
-
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onFinishInputView(finishingInput: Boolean) {
         hidePreview()
-        cancelIdleAction()
         mainHandler.removeCallbacksAndMessages(null)
         super.onFinishInputView(finishingInput)
     }
-
     override fun onDestroy() {
         hidePreview()
-        cancelIdleAction()
         mainHandler.removeCallbacksAndMessages(null)
         spellChecker?.close()
         super.onDestroy()
     }
-
     private fun showPage() {
         lettersView?.visibility = if (page == 0) View.VISIBLE else View.GONE
         numbersView?.visibility = if (page == 1) View.VISIBLE else View.GONE
         emojiView?.visibility = if (page == 2) View.VISIBLE else View.GONE
         settingsView?.visibility = if (page == 3) View.VISIBLE else View.GONE
     }
-
     private fun refreshShift() {
         val up = shiftState != 0
         for ((c, tv) in letterKeys) {
@@ -348,8 +287,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             sk.setTextColor(if (up) Color.WHITE else C_TEXT)
         }
     }
-
-    // ---- Settings icon LEFT side + 3 Suggestions ----
     private fun buildStrip(): LinearLayout {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
@@ -357,22 +294,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         row.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(STRIP_H)
         )
-
-        val gear = TextView(this)
-        gear.text = "⚙"
-        gear.textSize = 20f
-        gear.setTextColor(C_TEXT)
-        gear.gravity = Gravity.CENTER
-        gear.isHapticFeedbackEnabled = false
-        gear.layoutParams = LinearLayout.LayoutParams(dp(48), dp(STRIP_H))
-        gear.setOnClickListener { page = 3; showPage() }
-        row.addView(gear)
-
-        val dLeft = View(this)
-        dLeft.setBackgroundColor(C_DIVIDER)
-        dLeft.layoutParams = LinearLayout.LayoutParams(dp(1), dp(24))
-        row.addView(dLeft)
-
         for (i in 0 until 3) {
             val t = TextView(this)
             t.textSize = 17f
@@ -391,9 +312,17 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 row.addView(d)
             }
         }
+        val gear = TextView(this)
+        gear.text = "⚙"
+        gear.textSize = 20f
+        gear.setTextColor(C_TEXT)
+        gear.gravity = Gravity.CENTER
+        gear.isHapticFeedbackEnabled = false
+        gear.layoutParams = LinearLayout.LayoutParams(dp(48), dp(STRIP_H))
+        gear.setOnClickListener { page = 3; showPage() }
+        row.addView(gear)
         return row
     }
-
     private fun updateSuggestions(list: List<String>) {
         lastSuggestions = list
         for (i in 0 until sugViews.size) {
@@ -407,22 +336,18 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         mainHandler.removeCallbacks(suggestRunnable)
         if (lastSuggestions.isNotEmpty()) updateSuggestions(emptyList())
     }
-
     private fun requestSuggestions() {
         updateSuggestions((listOf(currentWord) + localSuggest(currentWord)).distinct().take(3))
         mainHandler.removeCallbacks(suggestRunnable)
         mainHandler.post(suggestRunnable)
     }
-
     private fun pick(w: String) {
         val ic = currentInputConnection ?: return
         ic.deleteSurroundingText(currentWord.length, 0)
         ic.commitText("$w ", 1)
         currentWord = ""
         clearSuggestions()
-        onTypingActivity(countsAsDraft = true)
     }
-
     override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) {
         val info = results?.firstOrNull() ?: return
         val list = mutableListOf<String>()
@@ -433,9 +358,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             if (currentWord.isNotEmpty() && currentWord == word) updateSuggestions(out)
         }
     }
-
     override fun onGetSentenceSuggestions(results: Array<out SentenceSuggestionsInfo>?) {}
-
     private fun buildLetters(): LinearLayout {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
@@ -486,7 +409,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         })
         return col
     }
-
     private fun buildNumbers(): LinearLayout {
         val main = LinearLayout(this)
         main.orientation = LinearLayout.HORIZONTAL
@@ -521,19 +443,16 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         main.addView(right)
         return main
     }
-
     private fun changeHeight(newH: Int) {
         KEY_H = newH.coerceIn(30, 80)
         getSharedPreferences("kb", Context.MODE_PRIVATE).edit().putInt("key_h", KEY_H).apply()
         build()
     }
-
     private fun setTheme(idx: Int) {
         getSharedPreferences("kb", Context.MODE_PRIVATE).edit().putInt("theme", idx).apply()
         applyTheme(idx)
         build()
     }
-
     private fun themeSwatch(i: Int): TextView {
         val t = THEMES[i]
         val label = (if (i == curTheme) "✓ " else "") + t.name
@@ -543,13 +462,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         tv.setOnClickListener { setTheme(i) }
         return tv
     }
-
-    private fun idleModeLabel(mode: Int): String = when (mode) {
-        1 -> "Auto Send"
-        2 -> "Auto Drop"
-        else -> "Off"
-    }
-
     private fun buildSettings(): LinearLayout {
         val outer = LinearLayout(this)
         outer.orientation = LinearLayout.VERTICAL
@@ -574,46 +486,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             return tv
         }
 
-        // ---- Auto Drop Speed (50ms - 800ms) & Idle Mode ----
-        col.addView(label("Auto drop speed (50-800ms)"))
-        col.addView(makeRow { r ->
-            val modeBtn = actionKey(
-                "Mode: ${idleModeLabel(idleMode)}",
-                1f,
-                textSp = 15f
-            ) {
-                idleMode = (idleMode + 1) % 3
-                prefs.edit().putInt("idle_mode", idleMode).apply()
-                scheduleIdleAction()
-                build()
-                page = 3
-                showPage()
-            }
-            r.addView(modeBtn)
-        })
-
-        col.addView(makeRow { r ->
-            val msTv = TextView(this)
-            msTv.text = "Drop: ${autoDropDelayMs}ms"
-            msTv.textSize = 18f
-            msTv.setTextColor(C_TEXT)
-            msTv.gravity = Gravity.CENTER
-            msTv.layoutParams = LinearLayout.LayoutParams(0, rowH, 2f)
-            r.addView(actionKey("-50ms", 1f, textSp = 14f) {
-                autoDropDelayMs = (autoDropDelayMs - 50).coerceIn(50, 800)
-                prefs.edit().putInt("auto_drop_delay_ms", autoDropDelayMs).apply()
-                msTv.text = "Drop: ${autoDropDelayMs}ms"
-                if (idleMode == 2) scheduleIdleAction()
-            })
-            r.addView(msTv)
-            r.addView(actionKey("+50ms", 1f, textSp = 14f) {
-                autoDropDelayMs = (autoDropDelayMs + 50).coerceIn(50, 800)
-                prefs.edit().putInt("auto_drop_delay_ms", autoDropDelayMs).apply()
-                msTv.text = "Drop: ${autoDropDelayMs}ms"
-                if (idleMode == 2) scheduleIdleAction()
-            })
-        })
-
         // ---- Keyboard height ----
         col.addView(label("Keyboard height"))
         col.addView(makeRow { r ->
@@ -636,7 +508,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             })
         }
 
-        // ---- Send button tap position ----
+        // ---- Send button tap position (Yalla Ludo wagera ke liye) ----
         col.addView(label("Send button position"))
         fun posRow(name: String, key: String): LinearLayout = makeRow { r ->
             val v = TextView(this)
@@ -677,7 +549,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         })
         return outer
     }
-
     private fun buildEmoji(): LinearLayout {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
@@ -705,7 +576,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         })
         return col
     }
-
     private fun emojiKey(e: String): TextView {
         val t = TextView(this)
         t.text = e
@@ -716,31 +586,26 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.setOnClickListener { type(e) }
         return t
     }
-
     private fun showKeyboardPicker() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showInputMethodPicker()
     }
-
     private fun makeRow(fill: (LinearLayout) -> Unit): LinearLayout {
         val r = LinearLayout(this)
         r.orientation = LinearLayout.HORIZONTAL
         fill(r)
         return r
     }
-
     private fun spacer(w: Float): View {
         val v = View(this)
         v.layoutParams = LinearLayout.LayoutParams(0, dp(KEY_H + 2 * V_MARGIN), w)
         return v
     }
-
     private fun roundRect(color: Int, radiusDp: Int): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radiusDp).toFloat()
         }
-
     private fun keyDrawable(normal: Int, pressed: Int): Drawable {
         fun layer(c: Int): LayerDrawable {
             val ld = LayerDrawable(arrayOf(roundRect(Color.parseColor("#1A000000"), 5), roundRect(c, 5)))
@@ -752,19 +617,17 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         sl.addState(intArrayOf(), layer(normal))
         return InsetDrawable(sl, dp(H_MARGIN), dp(V_MARGIN), dp(H_MARGIN), dp(V_MARGIN))
     }
-
     private fun styledKey(label: String, weight: Float, special: Boolean, textSp: Float): TextView {
         val t = TextView(this)
         t.text = label
         t.textSize = textSp
         t.setTextColor(C_TEXT)
         t.gravity = Gravity.CENTER
-        t.isHapticFeedbackEnabled = false
+        t.isHapticFeedbackEnabled = false   // vibration off
         t.background = dr(if (special) dSpecial else dLetter)
         t.layoutParams = LinearLayout.LayoutParams(0, dp(KEY_H + 2 * V_MARGIN), weight)
         return t
     }
-
     private fun actionKey(
         label: String, weight: Float, special: Boolean = true,
         textSp: Float = 16f, action: () -> Unit
@@ -773,7 +636,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.setOnClickListener { action() }
         return t
     }
-
     private fun charKey(label: String, weight: Float = 1f, onTyped: () -> Unit = {}): TextView {
         val t = styledKey(label, weight, false, 30f)
         t.setOnTouchListener { v, e ->
@@ -805,7 +667,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         return t
     }
-
     private fun letterKey(c: Char): TextView {
         val t = charKey(c.toString()) {
             if (shiftState == 1) {
@@ -816,7 +677,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         letterKeys.add(c to t)
         return t
     }
-
     private fun showPreview(anchor: View, text: String) {
         val tv = previewTv ?: TextView(this).also {
             it.textSize = 32f
@@ -841,14 +701,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         } catch (e: Exception) {
         }
     }
-
     private fun hidePreview() {
         try {
             if (preview?.isShowing == true) preview?.dismiss()
         } catch (e: Exception) {
         }
     }
-
     private fun type(s: String) {
         currentInputConnection?.commitText(s, 1)
         if (s.length == 1 && (s[0].isLetter() || s[0] == '\'')) {
@@ -858,9 +716,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             currentWord = ""
             clearSuggestions()
         }
-        onTypingActivity(countsAsDraft = s.isNotEmpty())
     }
-
     private fun spaceAction() {
         val ic = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
@@ -874,7 +730,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             type(" ")
         }
         lastSpaceTime = now
-        onTypingActivity(countsAsDraft = true)
         if (shiftState == 0) {
             val b2 = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
             if (b2.length == 2 && b2[1] == ' ' && b2[0] in ".!?") {
@@ -883,7 +738,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             }
         }
     }
-
     private fun deleteKey(weight: Float): TextView {
         val t = styledKey("⌫", weight, true, 20f)
         var delay = 100L
@@ -916,7 +770,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         return t
     }
-
     private fun deleteChars(n: Int) {
         val ic = currentInputConnection ?: return
         val sel = ic.getSelectedText(0)
@@ -925,18 +778,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             currentWord = currentWord.dropLast(n)
             if (currentWord.isEmpty()) clearSuggestions() else requestSuggestions()
         }
-        val before = ic.getTextBeforeCursor(5, 0)?.toString() ?: ""
-        if (before.isEmpty()) {
-            cancelIdleAction()
-            if (shiftState == 0) {
-                shiftState = 1
-                refreshShift()
-            }
-        } else {
-            onTypingActivity(countsAsDraft = true)
+        val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
+        if (before.isEmpty() && shiftState == 0) {
+            shiftState = 1
+            refreshShift()
         }
     }
-
     private fun editorAction(): Int {
         val info = currentInputEditorInfo ?: return EditorInfo.IME_ACTION_NONE
         if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) {
@@ -945,14 +792,15 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val a = info.imeOptions and EditorInfo.IME_MASK_ACTION
         return if (a == EditorInfo.IME_ACTION_UNSPECIFIED) EditorInfo.IME_ACTION_NONE else a
     }
-
     private fun pressEnter(ic: InputConnection) {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
     }
 
+    // 1) Accessibility se app ka "Send" button dabata hai (normal chat apps)
+    // 2) Na mile to saved X/Y par tap gesture (Yalla Ludo jaise games)
+    // 3) Warna app ka apna action / SEND action / Enter
     private fun sendMessage() {
-        cancelIdleAction()
         val ic = currentInputConnection ?: return
         val prefs = getSharedPreferences("kb", Context.MODE_PRIVATE)
         val sx = prefs.getInt("send_x", -1)
