@@ -2,6 +2,7 @@ package com.example.mykeyboard
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
@@ -9,7 +10,6 @@ import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -42,21 +42,49 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     // 0 = off, 1 = one-time shift, 2 = caps lock
     private var shiftState = 0
-    // 0 = letters, 1 = numbers, 2 = symbols
+    // 0 = letters, 1 = numbers
     private var page = 0
 
     private lateinit var root: LinearLayout
-    private var suggestionRow: LinearLayout? = null
+    private var lettersView: LinearLayout? = null
+    private var numbersView: LinearLayout? = null
+
+    private val sugViews = ArrayList<TextView>()
+    private val letterKeys = ArrayList<Pair<Char, TextView>>()
+    private val returnKeys = ArrayList<TextView>()
+    private var shiftKey: TextView? = null
+    private var shiftKeyOn = false
+    private var returnBlue = false
+
     private var spellChecker: SpellCheckerSession? = null
     private var currentWord: String = ""
     private var lastSuggestions: List<String> = emptyList()
     private var lastShiftTap = 0L
     private var lastSpaceTime = 0L
     private var preview: PopupWindow? = null
+    private var previewTv: TextView? = null
+    private var warnedNoAccessibility = false
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private val suggestRunnable = Runnable {
+        if (currentWord.isNotEmpty()) {
+            spellChecker?.getSuggestions(TextInfo(currentWord), 5)
+        }
+    }
+
+    // Drawables ek baar banti hain, phir sab keys share karti hain (fast)
+    private val dLetter by lazy { keyDrawable(C_LETTER, C_SPECIAL) }
+    private val dSpecial by lazy { keyDrawable(C_SPECIAL, C_LETTER) }
+    private val dBlue by lazy { keyDrawable(Color.parseColor("#0A84FF"), Color.parseColor("#0063CC")) }
+    private val dWhite by lazy { keyDrawable(Color.WHITE, Color.parseColor("#DDDDDD")) }
+
+    private fun dr(base: StateListDrawable): Drawable =
+        base.constantState?.newDrawable() ?: base
 
     private fun dp(v: Int): Int =
         (v * resources.displayMetrics.density).toInt()
+
+    // ---------------- Lifecycle ----------------
 
     override fun onCreateInputView(): View {
         root = LinearLayout(this)
@@ -75,43 +103,113 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         return root
     }
 
+    // Poora keyboard sirf ek baar banta hai. Shift/page badalne par sirf update hota hai.
     private fun build() {
         hidePreview()
         root.removeAllViews()
+        sugViews.clear()
+        letterKeys.clear()
+        returnKeys.clear()
+        shiftKey = null
+        shiftKeyOn = false
+        returnBlue = false
 
-        suggestionRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(STRIP_H)
-            )
-        }
-        root.addView(suggestionRow)
+        root.addView(buildStrip())
+        val l = buildLetters()
+        val n = buildNumbers()
+        lettersView = l
+        numbersView = n
+        root.addView(l)
+        root.addView(n)
+
         updateSuggestions(lastSuggestions)
+        showPage()
+        refreshShift()
+        refreshReturn()
+    }
 
-        when (page) {
-            0 -> buildLetters()
-            1 -> buildNumbers()
-            else -> buildSymbols()
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        currentWord = ""
+        val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
+        shiftState =
+            if (before.isBlank() || (before.length == 2 && before[1] == ' ' && before[0] in ".!?")) 1 else 0
+        val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
+        page = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) 1 else 0
+        if (::root.isInitialized && lettersView != null) {
+            showPage()
+            refreshShift()
+            refreshReturn()
+            clearSuggestions()
         }
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        hidePreview()
+        mainHandler.removeCallbacks(suggestRunnable)
+        super.onFinishInputView(finishingInput)
+    }
+
+    override fun onDestroy() {
+        hidePreview()
+        mainHandler.removeCallbacksAndMessages(null)
+        spellChecker?.close()
+        super.onDestroy()
+    }
+
+    // ---------------- Refresh helpers (no rebuild) ----------------
+
+    private fun showPage() {
+        lettersView?.visibility = if (page == 0) View.VISIBLE else View.GONE
+        numbersView?.visibility = if (page == 0) View.GONE else View.VISIBLE
+    }
+
+    private fun refreshShift() {
+        val up = shiftState != 0
+        for ((c, tv) in letterKeys) {
+            val want = if (up) c.uppercaseChar().toString() else c.toString()
+            if (tv.text.toString() != want) tv.text = want
+        }
+        val sk = shiftKey ?: return
+        val icon = if (shiftState == 2) "⇪" else "⇧"
+        if (sk.text.toString() != icon) sk.text = icon
+        if (up != shiftKeyOn) {
+            shiftKeyOn = up
+            sk.background = dr(if (up) dWhite else dSpecial)
+            sk.setTextColor(if (up) Color.BLACK else Color.WHITE)
+        }
+    }
+
+    private fun refreshReturn() {
+        val act = editorAction()
+        val blue = act != EditorInfo.IME_ACTION_NONE
+        for (tv in returnKeys) {
+            val isEnter = tv.tag == true
+            val label = if (blue) returnLabel(act) else if (isEnter) "↵" else "return"
+            if (tv.text.toString() != label) tv.text = label
+            if (blue != returnBlue) tv.background = dr(if (blue) dBlue else dSpecial)
+        }
+        returnBlue = blue
     }
 
     // ---------------- Suggestions ----------------
 
-    private fun updateSuggestions(list: List<String>) {
-        lastSuggestions = list
-        val row = suggestionRow ?: return
-        row.removeAllViews()
+    private fun buildStrip(): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(STRIP_H)
+        )
         for (i in 0 until 3) {
-            val w = list.getOrNull(i) ?: ""
             val t = TextView(this)
-            t.text = w
             t.textSize = 17f
             t.setTextColor(Color.WHITE)
             t.gravity = Gravity.CENTER
             t.setSingleLine(true)
+            t.isHapticFeedbackEnabled = false
             t.layoutParams = LinearLayout.LayoutParams(0, dp(STRIP_H), 1f)
-            if (w.isNotEmpty()) t.setOnClickListener { pick(w) }
+            sugViews.add(t)
             row.addView(t)
             if (i < 2) {
                 val d = View(this)
@@ -120,12 +218,29 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 row.addView(d)
             }
         }
+        return row
     }
 
-    private fun requestSuggestions() {
-        if (currentWord.isNotEmpty()) {
-            spellChecker?.getSuggestions(TextInfo(currentWord), 5)
+    private fun updateSuggestions(list: List<String>) {
+        lastSuggestions = list
+        for (i in 0 until sugViews.size) {
+            val w = list.getOrNull(i) ?: ""
+            val t = sugViews[i]
+            if (t.text.toString() != w) t.text = w
+            if (w.isNotEmpty()) t.setOnClickListener { pick(w) } else t.setOnClickListener(null)
+            t.isClickable = w.isNotEmpty()
         }
+    }
+
+    private fun clearSuggestions() {
+        mainHandler.removeCallbacks(suggestRunnable)
+        if (lastSuggestions.isNotEmpty()) updateSuggestions(emptyList())
+    }
+
+    // Har letter par turant nahi, thoda ruk kar (smooth typing)
+    private fun requestSuggestions() {
+        mainHandler.removeCallbacks(suggestRunnable)
+        mainHandler.postDelayed(suggestRunnable, 70)
     }
 
     private fun pick(w: String) {
@@ -133,64 +248,42 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         ic.deleteSurroundingText(currentWord.length, 0)
         ic.commitText("$w ", 1)
         currentWord = ""
-        updateSuggestions(emptyList())
+        clearSuggestions()
     }
 
     override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) {
         val info = results?.firstOrNull() ?: return
         val list = mutableListOf<String>()
         for (i in 0 until info.suggestionsCount) list.add(info.getSuggestionAt(i))
-        val out = (listOf(currentWord) + list).distinct().take(3)
-        mainHandler.post { updateSuggestions(out) }
+        val word = currentWord
+        val out = (listOf(word) + list).distinct().take(3)
+        mainHandler.post {
+            if (currentWord.isNotEmpty() && currentWord == word) updateSuggestions(out)
+        }
     }
 
     override fun onGetSentenceSuggestions(results: Array<out SentenceSuggestionsInfo>?) {}
 
-    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
-        super.onStartInputView(info, restarting)
-        currentWord = ""
-        lastSuggestions = emptyList()
-        val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
-        shiftState =
-            if (before.isBlank() || (before.length == 2 && before[1] == ' ' && before[0] in ".!?")) 1 else 0
-        val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
-        page = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) 1 else 0
-        if (::root.isInitialized) build()
-    }
-
-    override fun onFinishInputView(finishingInput: Boolean) {
-        hidePreview()
-        super.onFinishInputView(finishingInput)
-    }
-
-    override fun onDestroy() {
-        spellChecker?.close()
-        super.onDestroy()
-    }
-
     // ---------------- Pages ----------------
 
-    private fun buildLetters() {
+    private fun buildLetters(): LinearLayout {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
         val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 
-        root.addView(makeRow { r ->
-            for (c in rows[0]) r.addView(letter(c))
+        col.addView(makeRow { r ->
+            for (c in rows[0]) r.addView(letterKey(c))
         })
 
-        root.addView(makeRow { r ->
+        col.addView(makeRow { r ->
             r.addView(spacer(0.5f))
-            for (c in rows[1]) r.addView(letter(c))
+            for (c in rows[1]) r.addView(letterKey(c))
             r.addView(spacer(0.5f))
         })
 
-        root.addView(makeRow { r ->
-            val s = styledKey(if (shiftState == 2) "⇪" else "⇧", 1.3f, true, 20f)
-            if (shiftState != 0) {
-                s.background = keyDrawable(Color.WHITE, Color.parseColor("#DDDDDD"))
-                s.setTextColor(Color.BLACK)
-            }
+        col.addView(makeRow { r ->
+            val s = styledKey("⇧", 1.3f, true, 20f)
             s.setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 val now = SystemClock.uptimeMillis()
                 shiftState = when {
                     shiftState == 2 -> 0
@@ -199,67 +292,80 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                     else -> 0
                 }
                 lastShiftTap = now
-                build()
+                refreshShift()
             }
+            shiftKey = s
             r.addView(s)
             r.addView(spacer(0.25f))
-            for (c in rows[2]) r.addView(letter(c))
+            for (c in rows[2]) r.addView(letterKey(c))
             r.addView(spacer(0.25f))
             r.addView(deleteKey(1.3f))
         })
 
-        root.addView(bottomRow("123", 1))
-    }
-
-    private fun buildNumbers() {
-        root.addView(makeRow { r -> for (c in "1234567890") r.addView(charKey(c.toString())) })
-        root.addView(makeRow { r -> for (c in "-/:;()\$&@\"") r.addView(charKey(c.toString())) })
-        root.addView(makeRow { r ->
-            r.addView(actionKey("#+=", 1.4f) { page = 2; build() })
-            for (c in ".,?!'") r.addView(charKey(c.toString(), 1.4f))
-            r.addView(deleteKey(1.4f))
-        })
-        root.addView(bottomRow("ABC", 0))
-    }
-
-    private fun buildSymbols() {
-        root.addView(makeRow { r -> for (c in "[]{}#%^*+=") r.addView(charKey(c.toString())) })
-        root.addView(makeRow { r -> for (c in "_\\|~<>€£¥•") r.addView(charKey(c.toString())) })
-        root.addView(makeRow { r ->
-            r.addView(actionKey("123", 1.4f) { page = 1; build() })
-            for (c in ".,?!'") r.addView(charKey(c.toString(), 1.4f))
-            r.addView(deleteKey(1.4f))
-        })
-        root.addView(bottomRow("ABC", 0))
-    }
-
-    private fun bottomRow(switchLabel: String, switchTo: Int): LinearLayout =
-        makeRow { r ->
-            r.addView(actionKey(switchLabel, 1.3f) { page = switchTo; build() })
-            r.addView(actionKey("🌐", 1.3f, textSp = 20f) {
-                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                imm.showInputMethodPicker()
-            })
+        col.addView(makeRow { r ->
+            r.addView(actionKey("123", 1.3f) { page = 1; showPage() })
+            r.addView(actionKey("🌐", 1.3f, textSp = 20f) { showKeyboardPicker() })
             val space = styledKey("space", 5f, false, 16f)
-            space.setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                spaceAction()
-            }
+            space.setOnClickListener { spaceAction() }
             // Space ko long press karo to keyboard change karne ka menu khulega
             space.setOnLongClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                imm.showInputMethodPicker()
+                showKeyboardPicker()
                 true
             }
             r.addView(space)
-            val act = editorAction()
-            val ret = actionKey(returnLabel(act), 2.4f) { sendMessage() }
-            if (act != EditorInfo.IME_ACTION_NONE) {
-                ret.background = keyDrawable(Color.parseColor("#0A84FF"), Color.parseColor("#0063CC"))
-            }
+            val ret = actionKey("return", 2.4f) { sendMessage() }
+            returnKeys.add(ret)
             r.addView(ret)
+        })
+        return col
+    }
+
+    // Numbers page: 3x4 grid on the left, tall delete + tall enter on the right
+    private fun buildNumbers(): LinearLayout {
+        val main = LinearLayout(this)
+        main.orientation = LinearLayout.HORIZONTAL
+
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.VERTICAL
+        left.layoutParams = LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 3f
+        )
+        for (chars in listOf("123", "456", "789")) {
+            left.addView(makeRow { r -> for (c in chars) r.addView(charKey(c.toString())) })
         }
+        left.addView(makeRow { r ->
+            r.addView(actionKey("abc", 1f) { page = 0; showPage() })
+            r.addView(charKey("0"))
+            r.addView(charKey("."))
+        })
+
+        val right = LinearLayout(this)
+        right.orientation = LinearLayout.VERTICAL
+        right.layoutParams = LinearLayout.LayoutParams(0, dp(4 * (KEY_H + 2 * V_MARGIN)), 1f)
+
+        val tall = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ).apply { setMargins(dp(H_MARGIN), dp(V_MARGIN), dp(H_MARGIN), dp(V_MARGIN)) }
+
+        val del = deleteKey(1f)
+        del.layoutParams = tall
+
+        val enter = actionKey("↵", 1f, textSp = 24f) { sendMessage() }
+        enter.tag = true
+        enter.layoutParams = LinearLayout.LayoutParams(tall)
+        returnKeys.add(enter)
+
+        right.addView(del)
+        right.addView(enter)
+        main.addView(left)
+        main.addView(right)
+        return main
+    }
+
+    private fun showKeyboardPicker() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showInputMethodPicker()
+    }
 
     // ---------------- Key building ----------------
 
@@ -282,7 +388,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             cornerRadius = dp(radiusDp).toFloat()
         }
 
-    // Key with iPhone-style rounded corners and a thin shadow at the bottom
+    // Rounded key with a thin shadow at the bottom
     private fun keyDrawable(normal: Int, pressed: Int): StateListDrawable {
         fun layer(c: Int): LayerDrawable {
             val ld = LayerDrawable(arrayOf(roundRect(Color.parseColor("#1A000000"), 5), roundRect(c, 5)))
@@ -301,7 +407,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.textSize = textSp
         t.setTextColor(Color.WHITE)
         t.gravity = Gravity.CENTER
-        t.background = if (special) keyDrawable(C_SPECIAL, C_LETTER) else keyDrawable(C_LETTER, C_SPECIAL)
+        t.isHapticFeedbackEnabled = false   // vibration off
+        t.background = dr(if (special) dSpecial else dLetter)
         t.layoutParams = LinearLayout.LayoutParams(0, dp(KEY_H), weight)
             .apply { setMargins(dp(H_MARGIN), dp(V_MARGIN), dp(H_MARGIN), dp(V_MARGIN)) }
         return t
@@ -312,27 +419,23 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         textSp: Float = 16f, action: () -> Unit
     ): TextView {
         val t = styledKey(label, weight, special, textSp)
-        t.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            action()
-        }
+        t.setOnClickListener { action() }
         return t
     }
 
-    // Character key: shows the big iPhone-style bubble on press, types on release
+    // Character key: bubble on press, types on release (text se hi letter leta hai, shift ke saath sync)
     private fun charKey(label: String, weight: Float = 1f, onTyped: () -> Unit = {}): TextView {
         val t = styledKey(label, weight, false, 24f)
         t.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    showPreview(v, label)
+                    showPreview(v, (v as TextView).text.toString())
                 }
                 MotionEvent.ACTION_UP -> {
                     v.isPressed = false
                     hidePreview()
-                    type(label)
+                    type((v as TextView).text.toString())
                     onTyped()
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -345,42 +448,48 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         return t
     }
 
-    private fun letter(c: Char): TextView {
-        val label = if (shiftState != 0) c.uppercaseChar().toString() else c.toString()
-        return charKey(label) {
+    private fun letterKey(c: Char): TextView {
+        val t = charKey(c.toString()) {
             if (shiftState == 1) {
                 shiftState = 0
-                build()
+                refreshShift()
             }
         }
+        letterKeys.add(c to t)
+        return t
     }
 
+    // Ek hi popup baar baar use hota hai (naya banta nahi)
     private fun showPreview(anchor: View, text: String) {
-        hidePreview()
-        val tv = TextView(this)
+        val tv = previewTv ?: TextView(this).also {
+            it.textSize = 32f
+            it.setTextColor(Color.WHITE)
+            it.gravity = Gravity.CENTER
+            it.background = roundRect(C_LETTER, 8)
+            previewTv = it
+        }
         tv.text = text
-        tv.textSize = 32f
-        tv.setTextColor(Color.WHITE)
-        tv.gravity = Gravity.CENTER
-        tv.background = roundRect(C_LETTER, 8)
         val w = anchor.width + dp(18)
         val h = anchor.height + dp(34)
-        val p = PopupWindow(tv, w, h)
-        p.isClippingEnabled = false
-        p.isTouchable = false
+        val p = preview ?: PopupWindow(tv, w, h).also {
+            it.isClippingEnabled = false
+            it.isTouchable = false
+            preview = it
+        }
         try {
+            if (p.isShowing) p.dismiss()
+            p.width = w
+            p.height = h
             p.showAsDropDown(anchor, -dp(9), -(anchor.height + h) + dp(2))
-            preview = p
         } catch (e: Exception) {
         }
     }
 
     private fun hidePreview() {
         try {
-            preview?.dismiss()
+            if (preview?.isShowing == true) preview?.dismiss()
         } catch (e: Exception) {
         }
-        preview = null
     }
 
     // ---------------- Typing ----------------
@@ -392,7 +501,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             requestSuggestions()
         } else {
             currentWord = ""
-            updateSuggestions(emptyList())
+            clearSuggestions()
         }
     }
 
@@ -405,16 +514,18 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             ic.deleteSurroundingText(1, 0)
             ic.commitText(". ", 1)
             currentWord = ""
-            updateSuggestions(emptyList())
+            clearSuggestions()
         } else {
             type(" ")
         }
         lastSpaceTime = now
 
-        val b2 = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
-        if (page == 0 && shiftState == 0 && b2.length == 2 && b2[1] == ' ' && b2[0] in ".!?") {
-            shiftState = 1
-            build()
+        if (shiftState == 0) {
+            val b2 = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
+            if (b2.length == 2 && b2[1] == ' ' && b2[0] in ".!?") {
+                shiftState = 1
+                refreshShift()
+            }
         }
     }
 
@@ -432,7 +543,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     delay = 400L
                     delete()
                     mainHandler.postDelayed(repeat, delay)
@@ -451,58 +561,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private fun delete() {
         currentInputConnection?.deleteSurroundingText(1, 0)
         if (currentWord.isNotEmpty()) currentWord = currentWord.dropLast(1)
-        if (currentWord.isNotEmpty()) requestSuggestions() else updateSuggestions(emptyList())
+        if (currentWord.isNotEmpty()) requestSuggestions() else clearSuggestions()
     }
 
-    // Action the current app asked for on the Enter key (send/go/search/done/next)
-    private fun editorAction(): Int {
-        val info = currentInputEditorInfo ?: return EditorInfo.IME_ACTION_NONE
-        if (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return EditorInfo.IME_ACTION_NONE
-        val a = info.imeOptions and EditorInfo.IME_MASK_ACTION
-        return if (a == EditorInfo.IME_ACTION_UNSPECIFIED) EditorInfo.IME_ACTION_NONE else a
-    }
+    // ---------------- Send ----------------
 
-    private fun returnLabel(action: Int): String = when (action) {
-        EditorInfo.IME_ACTION_SEND -> "send"
-        EditorInfo.IME_ACTION_GO -> "go"
-        EditorInfo.IME_ACTION_SEARCH -> "search"
-        EditorInfo.IME_ACTION_DONE -> "done"
-        EditorInfo.IME_ACTION_NEXT -> "next"
-        else -> "return"
-    }
-
-    private var warnedNoAccessibility = false
-
-    private fun sendMessage() {
-        val ic = currentInputConnection ?: return
-        val action = editorAction()
-        currentWord = ""
-        updateSuggestions(emptyList())
-
-        // 1) App ne send/go/search maanga hai to wahi chalao
-        if (action == EditorInfo.IME_ACTION_SEND ||
-            action == EditorInfo.IME_ACTION_GO ||
-            action == EditorInfo.IME_ACTION_SEARCH
-        ) {
-            if (ic.performEditorAction(action)) return
-        }
-
-        // 2) App ke apne Send button ko screen par dhundh kar click karo
-        if (SendAccessibilityService.clickSend()) return
-
-        if (!SendAccessibilityService.isEnabled() && !warnedNoAccessibility) {
-            warnedNoAccessibility = true
-            android.widget.Toast.makeText(
-                this,
-                "Send button ke liye Settings > Accessibility me 'My Keyboard Send' on karo",
-                android.widget.Toast.LENGTH_LONG
-            ).show()
-        }
-
-        // 3) Baaki actions (done/next)
-        if (action != EditorInfo.IME_ACTION_NONE && ic.performEditorAction(action)) return
-
-        // 4) Akhir me Enter key
-        sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
-    }
-}
+    // Action the current app asked for on the Enter key (send/go
