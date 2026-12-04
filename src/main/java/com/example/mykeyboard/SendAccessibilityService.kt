@@ -137,3 +137,10 @@ class SendAccessibilityService : AccessibilityService() {
         return false
     }
 }
+fun tapAt(x: Float, y: Float): Boolean {
+    val path = Path().apply { moveTo(x, y) }
+    val gesture = GestureDescription.Builder()
+        .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
+        .build()
+    return dispatchGesture(gesture, null, null)
+}
