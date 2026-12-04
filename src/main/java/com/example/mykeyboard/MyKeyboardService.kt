@@ -24,12 +24,13 @@ import android.view.textservice.TextInfo
 import android.view.textservice.TextServicesManager
 import android.widget.LinearLayout
 import android.widget.PopupWindow
+import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Locale
 class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
-    private val KEY_H = 43      // key height (dp)
-    private val V_MARGIN = 5    // vertical gap (dp)
-    private val H_MARGIN = 3    // horizontal gap (dp)
+    private var KEY_H = 52      // key height (dp), settings se badalta hai
+    private val V_MARGIN = 3    // vertical gap (dp)
+    private val H_MARGIN = 1    // horizontal gap (dp)
     private val STRIP_H = 46    // suggestions strip height (dp)
     private val SHOW_PREVIEW = false
     private val C_BG = Color.parseColor("#2A2A2C")
@@ -41,6 +42,34 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private lateinit var root: LinearLayout
     private var lettersView: LinearLayout? = null
     private var numbersView: LinearLayout? = null
+    private var emojiView: LinearLayout? = null
+    private var settingsView: LinearLayout? = null
+    private val emojiList = listOf(
+        "😀","😃","😄","😁","😆","😅","😂","🤣",
+        "🙂","🙃","😉","😊","😇","🥰","😍","🤩",
+        "😘","😗","😚","😙","😋","😛","😜","🤪",
+        "😝","🤑","🤗","🤭","🤫","🤔","🤐","🤨",
+        "😐","😑","😶","😏","😒","🙄","😬","😮‍💨",
+        "😌","😔","😪","🤤","😴","😷","🤒","🤕",
+        "🤢","🤮","🤧","🥵","🥶","🥴","😵","🤯",
+        "🤠","🥳","😎","🤓","🧐","😕","😟","🙁",
+        "😮","😯","😲","😳","🥺","😦","😧","😨",
+        "😰","😥","😢","😭","😱","😖","😣","😞",
+        "😓","😩","😫","🥱","😤","😡","😠","🤬",
+        "😈","👿","💀","☠️","💩","🤡","👻","👽",
+        "👍","👎","👌","✌️","🤞","🤟","🤘","🤙",
+        "👈","👉","👆","👇","☝️","✋","🤚","🖐️",
+        "👋","🤝","🙏","💪","👏","🙌","🤲","✍️",
+        "❤️","🧡","💛","💚","💙","💜","🖤","🤍",
+        "💔","❣️","💕","💞","💓","💗","💖","💘",
+        "💝","💯","💢","💥","💫","💦","💨","🔥",
+        "⭐","🌟","✨","⚡","🌈","☀️","🌙","☁️",
+        "🎉","🎊","🎁","🎂","🏆","⚽","🏏","🎮",
+        "🍕","🍔","🍟","🌭","🍿","🍩","🍪","🍫",
+        "☕","🍵","🥤","🍎","🍌","🍉","🍇","🍓",
+        "🚗","🚕","🏍️","✈️","🚀","🏠","📱","💻",
+        "📷","🎧","🎵","💰","🔒","🔑","✅","❌"
+    )
     private val sugViews = ArrayList<TextView>()
     private val letterKeys = ArrayList<Pair<Char, TextView>>()
     private var shiftKey: TextView? = null
@@ -79,6 +108,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private fun dp(v: Int): Int =
         (v * resources.displayMetrics.density).toInt()
     override fun onCreateInputView(): View {
+        KEY_H = getSharedPreferences("kb", Context.MODE_PRIVATE).getInt("key_h", 52)
         root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(C_BG)
@@ -105,10 +135,16 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         root.addView(buildStrip())
         val l = buildLetters()
         val n = buildNumbers()
+        val e = buildEmoji()
         lettersView = l
         numbersView = n
+        emojiView = e
+        val s = buildSettings()
+        settingsView = s
         root.addView(l)
         root.addView(n)
+        root.addView(e)
+        root.addView(s)
         updateSuggestions(lastSuggestions)
         showPage()
         refreshShift()
@@ -142,7 +178,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
     private fun showPage() {
         lettersView?.visibility = if (page == 0) View.VISIBLE else View.GONE
-        numbersView?.visibility = if (page == 0) View.GONE else View.VISIBLE
+        numbersView?.visibility = if (page == 1) View.VISIBLE else View.GONE
+        emojiView?.visibility = if (page == 2) View.VISIBLE else View.GONE
+        settingsView?.visibility = if (page == 3) View.VISIBLE else View.GONE
     }
     private fun refreshShift() {
         val up = shiftState != 0
@@ -184,6 +222,15 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 row.addView(d)
             }
         }
+        val gear = TextView(this)
+        gear.text = "⚙"
+        gear.textSize = 20f
+        gear.setTextColor(Color.WHITE)
+        gear.gravity = Gravity.CENTER
+        gear.isHapticFeedbackEnabled = false
+        gear.layoutParams = LinearLayout.LayoutParams(dp(48), dp(STRIP_H))
+        gear.setOnClickListener { page = 3; showPage() }
+        row.addView(gear)
         return row
     }
     private fun updateSuggestions(list: List<String>) {
@@ -202,7 +249,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private fun requestSuggestions() {
         updateSuggestions((listOf(currentWord) + localSuggest(currentWord)).distinct().take(3))
         mainHandler.removeCallbacks(suggestRunnable)
-        mainHandler.postDelayed(suggestRunnable, 120)
+        mainHandler.post(suggestRunnable)   // delay hata diya (pehle 120ms tha)
     }
     private fun pick(w: String) {
         val ic = currentInputConnection ?: return
@@ -257,7 +304,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         col.addView(makeRow { r ->
             r.addView(actionKey("123", 1.3f) { page = 1; showPage() })
             r.addView(actionKey("🌐", 1.3f, textSp = 20f) { showKeyboardPicker() })
-            val space = styledKey("space", 5f, false, 16f)
+            r.addView(actionKey("😊", 1.1f, textSp = 20f) { page = 2; showPage() })
+            val space = styledKey("space", 4f, false, 16f)
             space.setOnClickListener { spaceAction() }
             space.setOnLongClickListener {
                 showKeyboardPicker()
@@ -302,6 +350,79 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         main.addView(left)
         main.addView(right)
         return main
+    }
+    private fun changeHeight(newH: Int) {
+        KEY_H = newH.coerceIn(30, 80)
+        getSharedPreferences("kb", Context.MODE_PRIVATE).edit().putInt("key_h", KEY_H).apply()
+        build()
+    }
+    private fun buildSettings(): LinearLayout {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        val rowH = dp(KEY_H + 2 * V_MARGIN)
+        val title = TextView(this)
+        title.text = "Keyboard height"
+        title.textSize = 18f
+        title.setTextColor(Color.WHITE)
+        title.gravity = Gravity.CENTER
+        title.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
+        col.addView(title)
+        col.addView(makeRow { r ->
+            r.addView(actionKey("▼", 1f, textSp = 22f) { changeHeight(KEY_H - 2) })
+            val value = TextView(this)
+            value.text = "$KEY_H"
+            value.textSize = 22f
+            value.setTextColor(Color.WHITE)
+            value.gravity = Gravity.CENTER
+            value.layoutParams = LinearLayout.LayoutParams(0, rowH, 1f)
+            r.addView(value)
+            r.addView(actionKey("▲", 1f, textSp = 22f) { changeHeight(KEY_H + 2) })
+        })
+        col.addView(makeRow { r ->
+            r.addView(actionKey("Reset", 1f) { changeHeight(52) })
+            val done = actionKey("Done", 1f) { page = 0; showPage() }
+            done.background = dr(dBlue)
+            r.addView(done)
+        })
+        col.addView(makeRow { r -> r.addView(spacer(1f)) })
+        return col
+    }
+    private fun buildEmoji(): LinearLayout {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        val scroll = ScrollView(this)
+        scroll.isVerticalScrollBarEnabled = false
+        scroll.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(3 * (KEY_H + 2 * V_MARGIN))
+        )
+        val grid = LinearLayout(this)
+        grid.orientation = LinearLayout.VERTICAL
+        for (chunk in emojiList.chunked(8)) {
+            grid.addView(makeRow { r ->
+                for (e in chunk) r.addView(emojiKey(e))
+                repeat(8 - chunk.size) { r.addView(spacer(1f)) }
+            })
+        }
+        scroll.addView(grid)
+        col.addView(scroll)
+        col.addView(makeRow { r ->
+            r.addView(actionKey("abc", 1.5f) { page = 0; showPage() })
+            val space = styledKey("space", 5f, false, 16f)
+            space.setOnClickListener { spaceAction() }
+            r.addView(space)
+            r.addView(deleteKey(1.5f))
+        })
+        return col
+    }
+    private fun emojiKey(e: String): TextView {
+        val t = TextView(this)
+        t.text = e
+        t.textSize = 26f
+        t.gravity = Gravity.CENTER
+        t.isHapticFeedbackEnabled = false
+        t.layoutParams = LinearLayout.LayoutParams(0, dp(KEY_H + 2 * V_MARGIN), 1f)
+        t.setOnClickListener { type(e) }
+        return t
     }
     private fun showKeyboardPicker() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -354,7 +475,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         return t
     }
     private fun charKey(label: String, weight: Float = 1f, onTyped: () -> Unit = {}): TextView {
-        val t = styledKey(label, weight, false, 24f)
+        val t = styledKey(label, weight, false, 30f)
         t.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -457,15 +578,15 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
     private fun deleteKey(weight: Float): TextView {
         val t = styledKey("⌫", weight, true, 20f)
-        var delay = 300L
+        var delay = 100L   // pehle 300ms tha
         var count = 0
         val repeat = object : Runnable {
             override fun run() {
                 if (!t.isPressed) return
                 count++
-                val n = if (count > 14) 3 else if (count > 6) 2 else 1
+                val n = if (count > 8) 3 else if (count > 3) 2 else 1
                 deleteChars(n)
-                delay = if (delay > 30L) delay - 60L else 30L
+                delay = if (delay > 10L) delay - 30L else 10L
                 mainHandler.postDelayed(this, delay)
             }
         }
@@ -473,7 +594,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
-                    delay = 300L
+                    delay = 100L
                     count = 0
                     deleteChars(1)
                     mainHandler.postDelayed(repeat, delay)
