@@ -1,5 +1,11 @@
 package com.example.mykeyboard
-
+import android.view.textservice.SpellCheckerSession
+import android.view.textservice.SpellCheckerSessionListener
+import android.view.textservice.SuggestionsInfo
+import android.view.textservice.SentenceSuggestionsInfo
+import android.view.textservice.TextInfo
+import android.view.textservice.TextServicesManager
+import java.util.Locale
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.view.Gravity
