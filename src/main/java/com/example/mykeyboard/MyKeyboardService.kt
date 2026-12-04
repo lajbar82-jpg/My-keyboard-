@@ -19,7 +19,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var shift = false
     private var numbers = false
     private lateinit var root: LinearLayout
-
+private var suggestionRow: LinearLayout? = null
+private var spellChecker: SpellCheckerSession? = null
+private var currentWord: String = ""
     private fun dp(v: Int): Int =
         (v * resources.displayMetrics.density).toInt()
 
