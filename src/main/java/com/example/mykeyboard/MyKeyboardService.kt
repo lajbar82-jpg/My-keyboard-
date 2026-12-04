@@ -14,8 +14,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.TextView
-
-class MyKeyboardService : InputMethodService() {
+class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     private var shift = false
     private var numbers = false
