@@ -1,4 +1,4 @@
-package com.example.mykeyboard
+package com.example.6rDOLLAR
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.Drawable
