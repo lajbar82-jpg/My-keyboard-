@@ -34,6 +34,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private val H_MARGIN = 3    // horizontal gap (dp)
     private val STRIP_H = 46    // suggestions strip height (dp)
 
+    // true = key dabane par bada bubble dikhta hai (thoda slow). false = fast typing
+    private val SHOW_PREVIEW = false
+
     // ---- iPhone dark-mode colors ----
     private val C_BG = Color.parseColor("#2A2A2C")
     private val C_LETTER = Color.parseColor("#636366")
@@ -90,6 +93,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(C_BG)
+        root.isMotionEventSplittingEnabled = true
         root.setPadding(dp(3), dp(2), dp(3), dp(8))
 
         try {
@@ -423,24 +427,32 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         return t
     }
 
-    // Character key: bubble on press, types on release (text se hi letter leta hai, shift ke saath sync)
+    // Character key: SHOW_PREVIEW off ho to dabate hi type hota hai (fast), on ho to bubble ke saath chhodne par
     private fun charKey(label: String, weight: Float = 1f, onTyped: () -> Unit = {}): TextView {
         val t = styledKey(label, weight, false, 24f)
         t.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
-                    showPreview(v, (v as TextView).text.toString())
+                    val txt = (v as TextView).text.toString()
+                    if (SHOW_PREVIEW) {
+                        showPreview(v, txt)
+                    } else {
+                        type(txt)
+                        onTyped()
+                    }
                 }
                 MotionEvent.ACTION_UP -> {
                     v.isPressed = false
-                    hidePreview()
-                    type((v as TextView).text.toString())
-                    onTyped()
+                    if (SHOW_PREVIEW) {
+                        hidePreview()
+                        type((v as TextView).text.toString())
+                        onTyped()
+                    }
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
-                    hidePreview()
+                    if (SHOW_PREVIEW) hidePreview()
                 }
             }
             true
@@ -529,13 +541,17 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
     }
 
+    // Backspace: jaldi shuru hota hai, dabaye rakho to tez hota jata hai (1 -> 2 -> 3 letters ek saath)
     private fun deleteKey(weight: Float): TextView {
         val t = styledKey("⌫", weight, true, 20f)
-        var delay = 400L
+        var delay = 300L
+        var count = 0
         val repeat = object : Runnable {
             override fun run() {
-                delete()
-                delay = if (delay > 60L) delay - 40L else 60L
+                count++
+                val n = if (count > 14) 3 else if (count > 6) 2 else 1
+                deleteChars(n)
+                delay = if (delay > 30L) delay - 60L else 30L
                 mainHandler.postDelayed(this, delay)
             }
         }
@@ -543,27 +559,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
-                    delay = 400L
-                    delete()
-                    mainHandler.postDelayed(repeat, delay)
-                }
-                MotionEvent.ACTION_UP,
-                MotionEvent.ACTION_CANCEL -> {
-                    v.isPressed = false
-                    mainHandler.removeCallbacks(repeat)
-                }
-            }
-            true
-        }
-        return t
-    }
-
-    private fun delete() {
-        currentInputConnection?.deleteSurroundingText(1, 0)
-        if (currentWord.isNotEmpty()) currentWord = currentWord.dropLast(1)
-        if (currentWord.isNotEmpty()) requestSuggestions() else clearSuggestions()
-    }
-
-    // ---------------- Send ----------------
-
-    // Action the current app asked for on the Enter key (send/go
+                    delay = 300L
+                    count = 0
+       
