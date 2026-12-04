@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">My Keyboard</string>
+    <string name="send_accessibility_desc">Keyboard ke Send button se dusre apps me message bhejne ke liye</string>
 </resources>
