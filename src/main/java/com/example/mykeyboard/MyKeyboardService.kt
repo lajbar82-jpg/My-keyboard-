@@ -66,7 +66,7 @@ class MyKeyboardService : InputMethodService() {
             if (shift) s.setTextColor(Color.parseColor("#1ED38C"))
             r.addView(s)
             for (c in rows[2]) r.addView(letter(c))
-            r.addView(key("⌫", 1.5f) { delete() })
+            r.addView(deleteKey(1.5f))
         })
 
         root.addView(makeRow { r ->
@@ -79,7 +79,7 @@ class MyKeyboardService : InputMethodService() {
     }    private fun buildNumbers() {
         root.addView(makeRow { r ->
             for (n in "123") r.addView(key(n.toString(), 1f) { type(n.toString()) })
-            r.addView(key("⌫", 1f) { delete() })
+            r.addView(deleteKey(1f))
         })
         root.addView(makeRow { r ->
             for (n in "456") r.addView(key(n.toString(), 1f) { type(n.toString()) })
@@ -137,7 +137,35 @@ class MyKeyboardService : InputMethodService() {
     private fun type(s: String) {
         currentInputConnection?.commitText(s, 1)
     }
-
+    private fun deleteKey(weight: Float): TextView {
+        val t = key("⌫", weight) { }
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var delay = 400L
+        val repeat = object : Runnable {
+            override fun run() {
+                delete()
+                delay = if (delay > 60L) delay - 40L else 60L
+                handler.postDelayed(this, delay)
+            }
+        }
+        t.setOnTouchListener { v, e ->
+            when (e.action) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    delay = 400L
+                    delete()
+                    handler.postDelayed(repeat, delay)
+                }
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    handler.removeCallbacks(repeat)
+                }
+            }
+            true
+        }
+        return t
+    }
     private fun delete() {
         currentInputConnection?.deleteSurroundingText(1, 0)
     }
