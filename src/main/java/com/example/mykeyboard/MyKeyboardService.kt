@@ -1,61 +1,57 @@
 package com.example.mykeyboard
 
+import android.graphics.Color
 import android.inputmethodservice.InputMethodService
+import android.view.Gravity
 import android.view.KeyEvent
-import android.view.LayoutInflater
 import android.view.View
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
 
 class MyKeyboardService : InputMethodService() {
 
-    override fun onCreateInputView(): View {
-        val view = LayoutInflater.from(this)
-            .inflate(R.layout.keyboard_view, null)
+    private var shift = false
+    private var numbers = false
+    private lateinit var root: LinearLayout
 
-        val container = view.findViewById<LinearLayout>(R.id.keysContainer)
+    private fun dp(v: Int): Int =
+        (v * resources.displayMetrics.density).toInt()
+
+    override fun onCreateInputView(): View {
+        root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(Color.parseColor("#1E1E1E"))
+        root.setPadding(dp(3), dp(3), dp(3), dp(6))
+        build()
+        return root
+    }
+
+    private fun build() {
+        root.removeAllViews()
+
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.END
+        val send = key("Send ➤", 0f) { sendMessage() }
+        send.setTextColor(Color.parseColor("#1ED38C"))
+        send.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)
+        ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+        send.setPadding(dp(18), 0, dp(18), 0)
+        top.addView(send)
+        root.addView(top)
+
+        if (numbers) buildNumbers() else buildLetters()
+    }
+
+    private fun buildLetters() {
         val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 
-        for (row in rows) {
-            val rowLayout = LinearLayout(this)
-            rowLayout.orientation = LinearLayout.HORIZONTAL
-            for (ch in row) {
-                val b = Button(this)
-                b.text = ch.toString()
-                b.isAllCaps = false
-                b.layoutParams = LinearLayout.LayoutParams(
-                    0, 130, 1f
-                )
-                b.setOnClickListener {
-                    currentInputConnection?.commitText(ch.toString(), 1)
-                }
-                rowLayout.addView(b)
-            }
-            container.addView(rowLayout)
-        }
+        root.addView(row {
+            for (c in rows[0]) it.addView(letter(c))
+        })
 
-        view.findViewById<Button>(R.id.btnSpace).setOnClickListener {
-            currentInputConnection?.commitText(" ", 1)
-        }
-        view.findViewById<Button>(R.id.btnDelete).setOnClickListener {
-            currentInputConnection?.deleteSurroundingText(1, 0)
-        }
-        view.findViewById<Button>(R.id.btnSendTop).setOnClickListener {
-            sendMessage()
-        }
-        view.findViewById<Button>(R.id.btnEnter).setOnClickListener {
-            sendMessage()
-        }
-
-        return view
-    }
-
-    private fun sendMessage() {
-        val ic = currentInputConnection ?: return
-        val ok = ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
-        if (!ok) {
-            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
-        }
-    }
-}
+        root.addView(row {
+            it.addView(spacer(0.5f))
+            for (c in ro
