@@ -471,16 +471,38 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         else -> "return"
     }
 
+    private var warnedNoAccessibility = false
+
     private fun sendMessage() {
         val ic = currentInputConnection ?: return
         val action = editorAction()
         currentWord = ""
         updateSuggestions(emptyList())
-        if (action != EditorInfo.IME_ACTION_NONE) {
-            // App ne jo action maangi (send/go/search/done) wahi chalao
+
+        // 1) App ne send/go/search maanga hai to wahi chalao
+        if (action == EditorInfo.IME_ACTION_SEND ||
+            action == EditorInfo.IME_ACTION_GO ||
+            action == EditorInfo.IME_ACTION_SEARCH
+        ) {
             if (ic.performEditorAction(action)) return
         }
-        // Warna Enter key bhejo (WhatsApp, Facebook, games ki chat boxes, etc.)
+
+        // 2) App ke apne Send button ko screen par dhundh kar click karo
+        if (SendAccessibilityService.clickSend()) return
+
+        if (!SendAccessibilityService.isEnabled() && !warnedNoAccessibility) {
+            warnedNoAccessibility = true
+            android.widget.Toast.makeText(
+                this,
+                "Send button ke liye Settings > Accessibility me 'My Keyboard Send' on karo",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+
+        // 3) Baaki actions (done/next)
+        if (action != EditorInfo.IME_ACTION_NONE && ic.performEditorAction(action)) return
+
+        // 4) Akhir me Enter key
         sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
     }
 }
