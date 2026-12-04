@@ -509,4 +509,24 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         return if (a == EditorInfo.IME_ACTION_UNSPECIFIED) EditorInfo.IME_ACTION_NONE else a
     }
     private fun returnLabel(act: Int): String = when (act) {
-        EditorInfo.IME_ACTIO
+        EditorInfo.IME_ACTION_GO -> "go"
+        EditorInfo.IME_ACTION_SEARCH -> "search"
+        EditorInfo.IME_ACTION_SEND -> "send"
+        EditorInfo.IME_ACTION_NEXT -> "next"
+        EditorInfo.IME_ACTION_DONE -> "done"
+        else -> "return"
+    }
+    private fun sendMessage() {
+        val ic = currentInputConnection ?: return
+        val act = editorAction()
+        if (act != EditorInfo.IME_ACTION_NONE) {
+            ic.performEditorAction(act)
+        } else {
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+        }
+        currentWord = ""
+        clearSuggestions()
+    }
+}
+
