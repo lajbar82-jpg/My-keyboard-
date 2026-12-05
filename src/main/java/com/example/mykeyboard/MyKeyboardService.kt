@@ -145,7 +145,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
 
     // ---- Auto send (ungli hatane ke baad X ms me khud send) ----
-    private var autoSendMs = 200          // 10 se 500 ms
+    private var autoSendMs = 200          // 0 se 300 ms
     private var pendingText = false
     private fun autoSendOn(): Boolean = cAuto
     private val autoSendRunnable = Runnable {
@@ -167,7 +167,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
     }
 
-    // ---- Dictionary (assets/words.txt): sorted array + binary search ----
+    // ---- Dictionary (assets/words.txt + assets/hinglish.txt): sorted array + binary search ----
     @Volatile private var wordArr: Array<String> = emptyArray()
     @Volatile private var loadingWords = false
     @Volatile private var lastLocalWord = ""
@@ -179,11 +179,17 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         loadingWords = true
         Thread {
             try {
-                val list = ArrayList<String>(400000)
-                assets.open("words.txt").bufferedReader().useLines { seq ->
-                    for (line in seq) {
-                        val w = line.trim().lowercase()
-                        if (w.length >= 2 && w.all { it in 'a'..'z' || it == '\'' }) list.add(w)
+                val list = ArrayList<String>(450000)
+                // English + Hindi (Roman) dono dictionary load hoti hain
+                for (file in listOf("words.txt", "hinglish.txt")) {
+                    try {
+                        assets.open(file).bufferedReader().useLines { seq ->
+                            for (line in seq) {
+                                val w = line.trim().lowercase()
+                                if (w.length >= 2 && w.all { it in 'a'..'z' || it == '\'' }) list.add(w)
+                            }
+                        }
+                    } catch (e: Exception) {
                     }
                 }
                 list.sort()
@@ -246,7 +252,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     override fun onCreateInputView(): View {
         val prefs = sp()
         KEY_H = prefs.getInt("key_h", 52)
-        autoSendMs = prefs.getInt("auto_send_ms", 200).coerceIn(10, 500)
+        autoSendMs = prefs.getInt("auto_send_ms", 200).coerceIn(0, 300)
         tapMs = prefs.getInt("tap_ms", 50).coerceIn(10, 200)
         applyTheme(prefs.getInt("theme", 0))
         loadAppPrefs()
@@ -661,7 +667,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             r.addView(toggle)
         })
 
-        // ---- Auto send speed: slider (10 se 500 ms) ----
+        // ---- Auto send speed: slider (0 se 300 ms) ----
         val msText = TextView(this)
         msText.text = "Speed: $autoSendMs ms"
         msText.textSize = 20f
@@ -671,8 +677,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         box.addView(msText)
 
         val seek = SeekBar(this)
-        seek.max = 49                                   // 0..49 => 10..500 ms (10-10 step)
-        seek.progress = ((autoSendMs - 10) / 10).coerceIn(0, 49)
+        seek.max = 30                                   // 0..30 => 0..300 ms (10-10 step)
+        seek.progress = (autoSendMs / 10).coerceIn(0, 30)
         val accent = hexColor(THEMES[curTheme].accent)
         seek.progressTintList = ColorStateList.valueOf(accent)
         seek.thumbTintList = ColorStateList.valueOf(accent)
@@ -684,7 +690,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                autoSendMs = 10 + progress * 10
+                autoSendMs = progress * 10
                 msText.text = "Speed: $autoSendMs ms"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -695,7 +701,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         box.addView(seek)
 
         val hint = TextView(this)
-        hint.text = "10 ms = sab se tez          500 ms = dheema"
+        hint.text = "0 ms = sab se tez          300 ms = dheema"
         hint.textSize = 12f
         hint.setTextColor(C_TEXT)
         hint.gravity = Gravity.CENTER
