@@ -28,6 +28,7 @@ import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import java.util.Locale
 
 private class KbTheme(
@@ -128,15 +129,22 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var cAuto = false
     private var cLetterN = 0       // itne alphabets type hote hi auto send (0 = band)
     private var cDigitN = 0        // itne digits type hote hi auto send (0 = band)
-    @Volatile private var cSendHow = 0   // 0 = auto (seekhta hai), 1 = Send button dabana, 2 = Enter / action (sabse tez)
+    @Volatile private var cSendHow = 0   // sirf andar ka auto-learning (0 = auto, 1 = button, 2 = enter)
     private var letterCount = 0
     private var digitCount = 0
+
+    // ---- Auto Click Spot (gol icon): sab apps ke liye ek hi jagah ----
+    private var spotOn = false
+    private var spotMs = 0         // 0 se 300 ms: send trigger ke kitni der baad spot par tap hoga
+
     private fun loadAppPrefs() {
         val p = sp()
         cLetterN = p.getInt(pkgKey("cnt_letters"), 0).coerceIn(0, 8)
         cDigitN = p.getInt(pkgKey("cnt_digits"), 0).coerceIn(0, 8)
         cAuto = p.getBoolean(pkgKey("auto_send"), false)
         cSendHow = p.getInt(pkgKey("send_how"), 0).coerceIn(0, 2)
+        spotOn = p.getBoolean("spot_on", false)
+        spotMs = p.getInt("spot_ms", 0).coerceIn(0, 300)
     }
 
     // ---- Auto send (ungli hatane ke baad X ms me khud send) ----
@@ -321,6 +329,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         hidePreview()
         pendingText = false
         mainHandler.removeCallbacksAndMessages(null)
+        // Keyboard band hote hi spot lock (drag band), taake tap seedha neeche pahunche
+        SendAccessibilityService.instance?.setSpotEditable(false)
         super.onFinishInputView(finishingInput)
     }
     override fun onDestroy() {
@@ -346,7 +356,16 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         numbersView?.visibility = if (page == 1) View.VISIBLE else View.GONE
         emojiView?.visibility = if (page == 2) View.VISIBLE else View.GONE
         settingsView?.visibility = if (page == 3) View.VISIBLE else View.GONE
+        syncSpot()
     }
+
+    // Spot dikhana/chhupana. Settings page khuli ho tabhi drag ho sakta hai
+    private fun syncSpot() {
+        val svc = SendAccessibilityService.instance ?: return
+        svc.setSpotVisible(spotOn)
+        svc.setSpotEditable(spotOn && page == 3)
+    }
+
     private fun refreshShift() {
         val up = shiftState != 0
         for ((c, tv) in letterKeys) {
@@ -638,6 +657,87 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             r.addView(actionKey("▲", 1f, textSp = 22f) { changeHeight(KEY_H + 2) })
         })
 
+        // ---- Auto Click Spot (gol icon) ----
+        box.addView(label("Auto Click Spot (gol icon)"))
+        box.addView(makeRow { r ->
+            val toggle = styledKey("OFF", 1f, true, 18f)
+            val upd: () -> Unit = {
+                toggle.text = if (spotOn) "ON" else "OFF"
+                toggle.background = dr(if (spotOn) dBlue else dSpecial)
+                toggle.setTextColor(if (spotOn) Color.WHITE else C_TEXT)
+            }
+            upd()
+            posRefresh.add(upd)
+            toggle.setOnClickListener {
+                val newVal = !spotOn
+                if (newVal && SendAccessibilityService.instance == null) {
+                    Toast.makeText(
+                        this,
+                        "Pehle Accessibility service chalu karein",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                prefs.edit().putBoolean("spot_on", newVal).apply()
+                spotOn = newVal
+                syncSpot()
+                upd()
+            }
+            r.addView(toggle)
+        })
+        val spotHint = TextView(this)
+        spotHint.text = "ON karke gol icon ko drag karein, jahan Send button hai wahan rakhein"
+        spotHint.textSize = 12f
+        spotHint.setTextColor(C_TEXT)
+        spotHint.gravity = Gravity.CENTER
+        spotHint.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36))
+        box.addView(spotHint)
+        box.addView(makeRow { r ->
+            r.addView(actionKey("Icon ko beech me laayein", 1f, textSp = 14f) {
+                SendAccessibilityService.instance?.resetSpot()
+            })
+        })
+
+        // ---- Spot delay: slider (0 se 300 ms) ----
+        val spotText = TextView(this)
+        spotText.text = "Spot delay: $spotMs ms"
+        spotText.textSize = 20f
+        spotText.setTextColor(C_TEXT)
+        spotText.gravity = Gravity.CENTER
+        spotText.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
+        box.addView(spotText)
+
+        val spotSeek = SeekBar(this)
+        spotSeek.max = 30                                   // 0..30 => 0..300 ms (10-10 step)
+        spotSeek.progress = (spotMs / 10).coerceIn(0, 30)
+        val accent = hexColor(THEMES[curTheme].accent)
+        spotSeek.progressTintList = ColorStateList.valueOf(accent)
+        spotSeek.thumbTintList = ColorStateList.valueOf(accent)
+        spotSeek.setPadding(dp(18), 0, dp(18), 0)
+        spotSeek.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
+        spotSeek.setOnTouchListener { v, _ ->
+            v.parent.requestDisallowInterceptTouchEvent(true)
+            false
+        }
+        spotSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                spotMs = progress * 10
+                spotText.text = "Spot delay: $spotMs ms"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                sp().edit().putInt("spot_ms", spotMs).apply()
+            }
+        })
+        box.addView(spotSeek)
+
+        val spotHint2 = TextView(this)
+        spotHint2.text = "0 ms = turant tap          300 ms = der se tap"
+        spotHint2.textSize = 12f
+        spotHint2.setTextColor(C_TEXT)
+        spotHint2.gravity = Gravity.CENTER
+        spotHint2.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28))
+        box.addView(spotHint2)
+
         // ---- Auto send ON/OFF ----
         box.addView(label("Auto send (is app ke liye)"))
         box.addView(makeRow { r ->
@@ -672,7 +772,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val seek = SeekBar(this)
         seek.max = 30                                   // 0..30 => 0..300 ms (10-10 step)
         seek.progress = (autoSendMs / 10).coerceIn(0, 30)
-        val accent = hexColor(THEMES[curTheme].accent)
         seek.progressTintList = ColorStateList.valueOf(accent)
         seek.thumbTintList = ColorStateList.valueOf(accent)
         seek.setPadding(dp(18), 0, dp(18), 0)
@@ -729,32 +828,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         countRow("Alphabets par auto send (1 se 8)", "cnt_letters", "alphabet")
         countRow("Numbers par auto send (1 se 8)", "cnt_digits", "digit")
-
-        // ---- Send method (is app ke liye): Auto / Enter / Button ----
-        box.addView(label("Send method (is app ke liye)"))
-        box.addView(makeRow { r ->
-            val sm = styledKey("Auto", 1f, true, 15f)
-            val updSm: () -> Unit = {
-                val h = prefs.getInt(pkgKey("send_how"), 0)
-                sm.text = when (h) {
-                    1 -> "Button (accessibility)"
-                    2 -> "Enter (sabse tez)"
-                    else -> "Auto (khud seekhta hai)"
-                }
-                sm.background = dr(if (h == 0) dSpecial else dBlue)
-                sm.setTextColor(if (h == 0) C_TEXT else Color.WHITE)
-            }
-            updSm()
-            posRefresh.add(updSm)
-            sm.setOnClickListener {
-                val h = prefs.getInt(pkgKey("send_how"), 0)
-                val n = when (h) { 0 -> 2; 2 -> 1; else -> 0 }
-                prefs.edit().putInt(pkgKey("send_how"), n).putInt(pkgKey("send_fail"), 0).apply()
-                loadAppPrefs()
-                posRefresh.forEach { it() }
-            }
-            r.addView(sm)
-        })
 
         // ---- Themes ----
         box.addView(label("Themes"))
@@ -1085,12 +1158,26 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
     }
 
-    // Send ka tareeka (har app / game ke liye) - sabse tez raasta pehle:
-    // 1) Text box ka apna SEND action, ya "Enter" mode, ya accessibility band -> turant (0 ms, bina kuch padhe)
-    // 2) Warna accessibility se Send button; button na mile ya app atak jaye to thodi der baad Enter
-    // 3) Kaunsa tareeka chala wo is app ke liye yaad rakhta hai, agli baar seedha wahi (tez)
+    // Send ka tareeka. Send key, auto send aur alphabet/digit count send, teeno yahin se guzarte hain.
+    // 0) Auto Click Spot ON ho to: gol icon ki jagah par seedha tap (spot delay ke baad)
+    // 1) Warna: text box ka apna SEND action ya accessibility band -> turant
+    // 2) Warna accessibility se Send button; na mile to thodi der baad Enter
+    // 3) Kaunsa tareeka chala wo is app ke liye yaad rakhta hai
     // delayMs: abhi type kiya hua akshar app tak pahunchne ka thoda time (Send key par 0)
     private fun sendMessage(delayMs: Long = 25L) {
+        // ---- Auto Click Spot ----
+        if (spotOn) {
+            val s = SendAccessibilityService.instance
+            if (s != null && s.hasSpot()) {
+                cancelAutoSend()
+                if (s.tapSpot(spotMs.toLong())) {
+                    pendingText = false
+                    afterSend()
+                    return
+                }
+            }
+        }
+
         val explicit = delayMs == 0L
         val hadText = pendingText
         cancelAutoSend()
@@ -1144,14 +1231,14 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             val p = sp()
             val howKey = "send_how_$pkg"
             val failKey = "send_fail_$pkg"
-            if (p.getInt(howKey, 0) != 0) return      // user ne khud chuna ya pehle seekh chuka
+            if (p.getInt(howKey, 0) != 0) return
             val e = p.edit()
             if (accOk) {
                 e.putInt(howKey, 1).putInt(failKey, 0)
             } else {
                 val f = p.getInt(failKey, 0) + 1
                 e.putInt(failKey, f)
-                if (f >= 2) e.putInt(howKey, 2)       // 2 baar button nahi mila to is app me seedha Enter
+                if (f >= 2) e.putInt(howKey, 2)
             }
             e.apply()
             if ((currentInputEditorInfo?.packageName ?: "") == pkg) {
