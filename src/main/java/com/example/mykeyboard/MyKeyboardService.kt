@@ -136,7 +136,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
 
     // ---- Auto send (ungli hatane ke baad X ms me khud send) ----
-    private var autoSendMs = 200          // 50 se 500 ms
+    private var autoSendMs = 200          // 10 se 500 ms
     private var pendingText = false
     private fun autoSendOn(): Boolean = cAuto
     private val autoSendRunnable = Runnable {
@@ -237,7 +237,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     override fun onCreateInputView(): View {
         val prefs = sp()
         KEY_H = prefs.getInt("key_h", 52)
-        autoSendMs = prefs.getInt("auto_send_ms", 200).coerceIn(50, 500)
+        autoSendMs = prefs.getInt("auto_send_ms", 200).coerceIn(10, 500)
         applyTheme(prefs.getInt("theme", 0))
         loadAppPrefs()
         root = LinearLayout(this)
@@ -288,6 +288,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         pendingText = false
         cancelAutoSend()
         loadAppPrefs()
+        applyDotForApp()
         val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
         shiftState =
             if (before.isBlank() || (before.length == 2 && before[1] == ' ' && before[0] in ".!?")) 1 else 0
@@ -413,6 +414,28 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         mainHandler.removeCallbacks(suggestRunnable)
         mainHandler.post(suggestRunnable)
     }
+    // ---- Floating dot (gol icon): is app ke liye send position set karta hai ----
+    private fun showDot(locked: Boolean) {
+        val svc = SendAccessibilityService.instance ?: return
+        val kx = pkgKey("send_x")
+        val ky = pkgKey("send_y")
+        val p = sp()
+        svc.showDot(p.getInt(kx, 0), p.getInt(ky, 0), locked) { x, y ->
+            p.edit().putInt(kx, x).putInt(ky, y).apply()
+            loadAppPrefs()
+            posRefresh.forEach { it() }
+        }
+    }
+    private fun applyDotForApp() {
+        val svc = SendAccessibilityService.instance ?: return
+        if (sp().getBoolean(pkgKey("dot_on"), false)) showDot(true) else svc.hideDot()
+    }
+    private fun hideDotForApp() {
+        sp().edit().putBoolean(pkgKey("dot_on"), false).apply()
+        SendAccessibilityService.instance?.hideDot()
+        posRefresh.forEach { it() }
+    }
+
     private fun pick(w: String) {
         val ic = currentInputConnection ?: return
         ic.deleteSurroundingText(currentWord.length, 0)
@@ -619,7 +642,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             r.addView(toggle)
         })
 
-        // ---- Auto send speed: slider (50 se 500 ms) ----
+        // ---- Auto send speed: slider (10 se 500 ms) ----
         val msText = TextView(this)
         msText.text = "Speed: $autoSendMs ms"
         msText.textSize = 20f
@@ -629,8 +652,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         box.addView(msText)
 
         val seek = SeekBar(this)
-        seek.max = 45                                   // 0..45 => 50..500 ms (10-10 step)
-        seek.progress = ((autoSendMs - 50) / 10).coerceIn(0, 45)
+        seek.max = 49                                   // 0..49 => 10..500 ms (10-10 step)
+        seek.progress = ((autoSendMs - 10) / 10).coerceIn(0, 49)
         val accent = hexColor(THEMES[curTheme].accent)
         seek.progressTintList = ColorStateList.valueOf(accent)
         seek.thumbTintList = ColorStateList.valueOf(accent)
@@ -642,7 +665,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                autoSendMs = 50 + progress * 10
+                autoSendMs = 10 + progress * 10
                 msText.text = "Speed: $autoSendMs ms"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -653,7 +676,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         box.addView(seek)
 
         val hint = TextView(this)
-        hint.text = "50 ms = sab se tez          500 ms = dheema"
+        hint.text = "10 ms = sab se tez          500 ms = dheema"
         hint.textSize = 12f
         hint.setTextColor(C_TEXT)
         hint.gravity = Gravity.CENTER
@@ -704,11 +727,37 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             })
         })
 
+        // ---- Floating dot (is app ke liye) ----
+        box.addView(label("Floating dot (is app ke liye)"))
+        box.addView(makeRow { r ->
+            val toggle = styledKey("Dot OFF", 1f, true, 16f)
+            val upd: () -> Unit = {
+                val on = prefs.getBoolean(pkgKey("dot_on"), false)
+                toggle.text = if (on) "Dot ON" else "Dot OFF"
+                toggle.background = dr(if (on) dBlue else dSpecial)
+                toggle.setTextColor(if (on) Color.WHITE else C_TEXT)
+            }
+            upd()
+            posRefresh.add(upd)
+            toggle.setOnClickListener {
+                val newVal = !prefs.getBoolean(pkgKey("dot_on"), false)
+                prefs.edit().putBoolean(pkgKey("dot_on"), newVal).apply()
+                if (newVal) showDot(false) else SendAccessibilityService.instance?.hideDot()
+                upd()
+            }
+            r.addView(toggle)
+            r.addView(actionKey("Move dot", 1f) {
+                prefs.edit().putBoolean(pkgKey("dot_on"), true).apply()
+                showDot(false)
+                posRefresh.forEach { it() }
+            })
+        })
+
         scroll.addView(box)
         outer.addView(scroll)
         outer.addView(makeRow { r ->
             r.addView(actionKey("Reset", 1f) { changeHeight(52) })
-            val done = actionKey("Done", 1f) { page = 0; showPage() }
+            val done = actionKey("Done", 1f) { hideDotForApp(); page = 0; showPage() }
             done.background = dr(dBlue)
             done.setTextColor(Color.WHITE)
             r.addView(done)
