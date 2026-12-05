@@ -115,10 +115,29 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var previewTv: TextView? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    private fun sp() = getSharedPreferences("kb", Context.MODE_PRIVATE)
+
     // Send position (har app ke liye alag save hota hai)
     private val posRefresh = ArrayList<() -> Unit>()
     private fun pkgKey(base: String): String =
         base + "_" + (currentInputEditorInfo?.packageName ?: "")
+
+    // ---- Auto send (ungli hatane ke baad X ms me khud send) ----
+    private var autoSendMs = 200          // 50 se 500 ms (sab apps ke liye ek)
+    private var pendingText = false       // kuch type hua hai jo abhi send nahi hua
+    private fun autoSendOn(): Boolean = sp().getBoolean(pkgKey("auto_send"), false)
+    private val autoSendRunnable = Runnable {
+        if (pendingText && autoSendOn()) sendMessage()
+    }
+    private fun cancelAutoSend() {
+        mainHandler.removeCallbacks(autoSendRunnable)
+    }
+    private fun scheduleAutoSend() {
+        mainHandler.removeCallbacks(autoSendRunnable)
+        if (pendingText && autoSendOn()) {
+            mainHandler.postDelayed(autoSendRunnable, autoSendMs.toLong())
+        }
+    }
 
     private val suggestRunnable = Runnable {
         if (currentWord.isNotEmpty()) {
@@ -200,8 +219,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
 
     override fun onCreateInputView(): View {
-        val prefs = getSharedPreferences("kb", Context.MODE_PRIVATE)
+        val prefs = sp()
         KEY_H = prefs.getInt("key_h", 52)
+        autoSendMs = prefs.getInt("auto_send_ms", 200).coerceIn(50, 500)
         applyTheme(prefs.getInt("theme", 0))
         root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
@@ -248,6 +268,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         currentWord = ""
+        pendingText = false
+        cancelAutoSend()
         val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
         shiftState =
             if (before.isBlank() || (before.length == 2 && before[1] == ' ' && before[0] in ".!?")) 1 else 0
@@ -264,6 +286,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         hidePreview()
+        pendingText = false
         mainHandler.removeCallbacksAndMessages(null)
         super.onFinishInputView(finishingInput)
     }
@@ -327,6 +350,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         gear.isHapticFeedbackEnabled = false
         gear.layoutParams = LinearLayout.LayoutParams(dp(48), dp(STRIP_H))
         gear.setOnClickListener {
+            cancelAutoSend()
             page = 3
             showPage()
             posRefresh.forEach { it() }
@@ -357,7 +381,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         ic.deleteSurroundingText(currentWord.length, 0)
         ic.commitText("$w ", 1)
         currentWord = ""
+        pendingText = true
         clearSuggestions()
+        scheduleAutoSend()
     }
     override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) {
         val info = results?.firstOrNull() ?: return
@@ -472,14 +498,14 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
     private fun changeHeight(newH: Int) {
         KEY_H = newH.coerceIn(30, 80)
-        getSharedPreferences("kb", Context.MODE_PRIVATE).edit().putInt("key_h", KEY_H).apply()
+        sp().edit().putInt("key_h", KEY_H).apply()
         build()
         page = 3
         showPage()
         posRefresh.forEach { it() }
     }
     private fun changeTheme(idx: Int) {
-        getSharedPreferences("kb", Context.MODE_PRIVATE).edit().putInt("theme", idx).apply()
+        sp().edit().putInt("theme", idx).apply()
         applyTheme(idx)
         build()
         page = 3
@@ -499,7 +525,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val outer = LinearLayout(this)
         outer.orientation = LinearLayout.VERTICAL
         val rowH = dp(KEY_H + 2 * V_MARGIN)
-        val prefs = getSharedPreferences("kb", Context.MODE_PRIVATE)
+        val prefs = sp()
 
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = false
@@ -531,6 +557,47 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             value.layoutParams = LinearLayout.LayoutParams(0, rowH, 1f)
             r.addView(value)
             r.addView(actionKey("▲", 1f, textSp = 22f) { changeHeight(KEY_H + 2) })
+        })
+
+        // ---- Auto send ----
+        box.addView(label("Auto send (is app ke liye)"))
+        box.addView(makeRow { r ->
+            val toggle = styledKey("OFF", 1f, true, 18f)
+            val upd: () -> Unit = {
+                val on = autoSendOn()
+                toggle.text = if (on) "ON" else "OFF"
+                toggle.background = dr(if (on) dBlue else dSpecial)
+                toggle.setTextColor(if (on) Color.WHITE else C_TEXT)
+            }
+            upd()
+            posRefresh.add(upd)
+            toggle.setOnClickListener {
+                val newVal = !autoSendOn()
+                prefs.edit().putBoolean(pkgKey("auto_send"), newVal).apply()
+                if (!newVal) cancelAutoSend()
+                upd()
+            }
+            r.addView(toggle)
+        })
+        box.addView(label("Auto send speed (ms)"))
+        box.addView(makeRow { r ->
+            val v = TextView(this)
+            v.text = "$autoSendMs ms"
+            v.textSize = 20f
+            v.setTextColor(C_TEXT)
+            v.gravity = Gravity.CENTER
+            v.layoutParams = LinearLayout.LayoutParams(0, rowH, 2f)
+            r.addView(actionKey("▼", 1f, textSp = 22f) {
+                autoSendMs = (autoSendMs - 50).coerceAtLeast(50)
+                prefs.edit().putInt("auto_send_ms", autoSendMs).apply()
+                v.text = "$autoSendMs ms"
+            })
+            r.addView(v)
+            r.addView(actionKey("▲", 1f, textSp = 22f) {
+                autoSendMs = (autoSendMs + 50).coerceAtMost(500)
+                prefs.edit().putInt("auto_send_ms", autoSendMs).apply()
+                v.text = "$autoSendMs ms"
+            })
         })
 
         // ---- Themes ----
@@ -622,7 +689,10 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.gravity = Gravity.CENTER
         t.isHapticFeedbackEnabled = false
         t.layoutParams = LinearLayout.LayoutParams(0, dp(KEY_H + 2 * V_MARGIN), 1f)
-        t.setOnClickListener { type(e) }
+        t.setOnClickListener {
+            type(e)
+            scheduleAutoSend()
+        }
         return t
     }
     private fun showKeyboardPicker() {
@@ -675,12 +745,14 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.setOnClickListener { action() }
         return t
     }
+    // Key dabate hi type hota hai. Ungli hatate hi auto send ka timer shuru hota hai.
     private fun charKey(label: String, weight: Float = 1f, onTyped: () -> Unit = {}): TextView {
         val t = styledKey(label, weight, false, 30f)
         t.setOnTouchListener { v, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
+                    cancelAutoSend()
                     val txt = (v as TextView).text.toString()
                     if (SHOW_PREVIEW) {
                         showPreview(v, txt)
@@ -696,10 +768,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                         type((v as TextView).text.toString())
                         onTyped()
                     }
+                    scheduleAutoSend()
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
                     if (SHOW_PREVIEW) hidePreview()
+                    scheduleAutoSend()
                 }
             }
             true
@@ -748,6 +822,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
     private fun type(s: String) {
         currentInputConnection?.commitText(s, 1)
+        pendingText = true
         if (s.length == 1 && (s[0].isLetter() || s[0] == '\'')) {
             currentWord += s
             requestSuggestions()
@@ -763,6 +838,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         if (now - lastSpaceTime < 400 && before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit()) {
             ic.deleteSurroundingText(1, 0)
             ic.commitText(". ", 1)
+            pendingText = true
             currentWord = ""
             clearSuggestions()
         } else {
@@ -776,6 +852,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 refreshShift()
             }
         }
+        scheduleAutoSend()
     }
     private fun deleteKey(weight: Float): TextView {
         val t = styledKey("⌫", weight, true, 20f)
@@ -795,6 +872,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
+                    cancelAutoSend()
                     delay = 100L
                     count = 0
                     deleteChars(1)
@@ -840,8 +918,10 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     // 2) Warna accessibility se "Send" button
     // 3) Warna app ka action / SEND / Enter
     private fun sendMessage() {
+        cancelAutoSend()
+        pendingText = false
         val ic = currentInputConnection ?: return
-        val prefs = getSharedPreferences("kb", Context.MODE_PRIVATE)
+        val prefs = sp()
         val sx = prefs.getInt(pkgKey("send_x"), -1)
         val sy = prefs.getInt(pkgKey("send_y"), -1)
         val svc = SendAccessibilityService.instance
