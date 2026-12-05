@@ -128,10 +128,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var cAuto = false
     private var cSendX = 0
     private var cSendY = 0
+    private var cMode = 0          // 0 = Tap spot, 1 = Enter key
     private fun loadAppPrefs() {
         val p = sp()
         cSendX = p.getInt(pkgKey("send_x"), 0)
         cSendY = p.getInt(pkgKey("send_y"), 0)
+        cMode = p.getInt(pkgKey("send_mode"), 0)
         cAuto = p.getBoolean(pkgKey("auto_send"), false)
     }
 
@@ -343,6 +345,21 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         row.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(STRIP_H)
         )
+        val gear = TextView(this)
+        gear.text = "⚙"
+        gear.textSize = 20f
+        gear.setTextColor(C_TEXT)
+        gear.gravity = Gravity.CENTER
+        gear.isHapticFeedbackEnabled = false
+        gear.layoutParams = LinearLayout.LayoutParams(dp(48), dp(STRIP_H))
+        gear.setOnClickListener {
+            cancelAutoSend()
+            loadAppPrefs()
+            page = 3
+            showPage()
+            posRefresh.forEach { it() }
+        }
+        row.addView(gear)
         for (i in 0 until 3) {
             val t = TextView(this)
             t.textSize = 17f
@@ -361,21 +378,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 row.addView(d)
             }
         }
-        val gear = TextView(this)
-        gear.text = "⚙"
-        gear.textSize = 20f
-        gear.setTextColor(C_TEXT)
-        gear.gravity = Gravity.CENTER
-        gear.isHapticFeedbackEnabled = false
-        gear.layoutParams = LinearLayout.LayoutParams(dp(48), dp(STRIP_H))
-        gear.setOnClickListener {
-            cancelAutoSend()
-            loadAppPrefs()
-            page = 3
-            showPage()
-            posRefresh.forEach { it() }
-        }
-        row.addView(gear)
         return row
     }
     private fun updateSuggestions(list: List<String>) {
@@ -427,7 +429,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
     // Jagah save ho to ungli uthane par tap bhejte hain (ungli screen par ho to Android tap cancel kar deta hai)
     private fun tapOnRelease(): Boolean =
-        cSendX > 0 && cSendY > 0 && SendAccessibilityService.instance != null
+        cMode == 0 && cSendX > 0 && cSendY > 0 && SendAccessibilityService.instance != null
 
     private fun pick(w: String) {
         val ic = currentInputConnection ?: return
@@ -707,7 +709,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             r.addView(actionKey("Set spot", 1f) { startCapture() })
             r.addView(actionKey("Test tap", 1f) {
                 if (cSendX > 0 && cSendY > 0) {
-                    SendAccessibilityService.instance?.tapAt(cSendX.toFloat(), cSendY.toFloat())
+                    SendAccessibilityService.instance?.tapAt(cSendX.toFloat(), cSendY.toFloat(), true)
+                } else {
+                    android.widget.Toast.makeText(this, "Pehle Set spot karein", android.widget.Toast.LENGTH_SHORT).show()
                 }
             })
             r.addView(actionKey("Clear", 1f) {
@@ -715,6 +719,25 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 loadAppPrefs()
                 posRefresh.forEach { it() }
             })
+        })
+
+        box.addView(makeRow { r ->
+            val modeKey = styledKey("Method", 1f, true, 16f)
+            val updMode: () -> Unit = {
+                val m = prefs.getInt(pkgKey("send_mode"), 0)
+                modeKey.text = if (m == 0) "Method: Tap spot" else "Method: Enter key"
+                modeKey.background = dr(if (m == 0) dBlue else dSpecial)
+                modeKey.setTextColor(if (m == 0) Color.WHITE else C_TEXT)
+            }
+            updMode()
+            posRefresh.add(updMode)
+            modeKey.setOnClickListener {
+                val m = if (prefs.getInt(pkgKey("send_mode"), 0) == 0) 1 else 0
+                prefs.edit().putInt(pkgKey("send_mode"), m).apply()
+                loadAppPrefs()
+                posRefresh.forEach { it() }
+            }
+            r.addView(modeKey)
         })
 
         // ---- Send X / Y (haath se thoda adjust karne ke liye) ----
@@ -1018,7 +1041,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private fun sendMessage() {
         val svc = SendAccessibilityService.instance
         var done = false
-        if (svc != null) {
+        if (svc != null && cMode == 0) {
             done = if (cSendX > 0 && cSendY > 0) {
                 svc.tapAt(cSendX.toFloat(), cSendY.toFloat())
             } else {
