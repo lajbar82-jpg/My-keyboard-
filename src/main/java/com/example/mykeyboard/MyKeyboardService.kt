@@ -129,11 +129,18 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var cSendX = 0
     private var cSendY = 0
     private var cMode = 0          // 0 = Tap spot, 1 = Enter key
+    private var tapMs = 50         // tap kitne ms ka ho (10 se 200)
+    private var cLetterN = 0       // itne alphabets type hote hi auto send (0 = band)
+    private var cDigitN = 0        // itne digits type hote hi auto send (0 = band)
+    private var letterCount = 0
+    private var digitCount = 0
     private fun loadAppPrefs() {
         val p = sp()
         cSendX = p.getInt(pkgKey("send_x"), 0)
         cSendY = p.getInt(pkgKey("send_y"), 0)
         cMode = p.getInt(pkgKey("send_mode"), 0)
+        cLetterN = p.getInt(pkgKey("cnt_letters"), 0).coerceIn(0, 8)
+        cDigitN = p.getInt(pkgKey("cnt_digits"), 0).coerceIn(0, 8)
         cAuto = p.getBoolean(pkgKey("auto_send"), false)
     }
 
@@ -240,6 +247,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val prefs = sp()
         KEY_H = prefs.getInt("key_h", 52)
         autoSendMs = prefs.getInt("auto_send_ms", 200).coerceIn(10, 500)
+        tapMs = prefs.getInt("tap_ms", 50).coerceIn(10, 200)
         applyTheme(prefs.getInt("theme", 0))
         loadAppPrefs()
         root = LinearLayout(this)
@@ -288,6 +296,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         super.onStartInputView(info, restarting)
         currentWord = ""
         pendingText = false
+        letterCount = 0
+        digitCount = 0
         cancelAutoSend()
         loadAppPrefs()
         val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
@@ -417,7 +427,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
     // ---- Send spot: game ke Send button ki jagah ek baar touch karke save ----
     private fun startCapture() {
-        val svc = SendAccessibilityService.instance ?: return
+        val svc = SendAccessibilityService.instance
+        if (svc == null) {
+            android.widget.Toast.makeText(this, "Accessibility service chalu nahi hai", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         val kx = pkgKey("send_x")
         val ky = pkgKey("send_y")
         val p = sp()
@@ -426,6 +440,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             loadAppPrefs()
             posRefresh.forEach { it() }
         }
+    }
+    // Alphabets / digits ki set ki hui ginti poori hote hi seedha send
+    private fun checkCountSend() {
+        val byLetters = cLetterN > 0 && letterCount >= cLetterN
+        val byDigits = cDigitN > 0 && digitCount >= cDigitN
+        if (byLetters || byDigits) sendMessage()
     }
     // Jagah save ho to ungli uthane par tap bhejte hain (ungli screen par ho to Android tap cancel kar deta hai)
     private fun tapOnRelease(): Boolean =
@@ -682,6 +702,54 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         hint.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28))
         box.addView(hint)
 
+        // ---- Itne alphabets / digits par auto send (is app ke liye) ----
+        fun countRow(title: String, key: String, unit: String) {
+            box.addView(label(title))
+            box.addView(makeRow { r ->
+                val value = TextView(this)
+                value.textSize = 22f
+                value.setTextColor(C_TEXT)
+                value.gravity = Gravity.CENTER
+                value.layoutParams = LinearLayout.LayoutParams(0, rowH, 1f)
+                val upd: () -> Unit = {
+                    val n = prefs.getInt(pkgKey(key), 0)
+                    value.text = if (n == 0) "OFF" else "$n $unit"
+                }
+                upd()
+                posRefresh.add(upd)
+                fun change(d: Int) {
+                    val n = (prefs.getInt(pkgKey(key), 0) + d).coerceIn(0, 8)
+                    prefs.edit().putInt(pkgKey(key), n).apply()
+                    loadAppPrefs()
+                    posRefresh.forEach { it() }
+                }
+                r.addView(actionKey("▼", 1f, textSp = 22f) { change(-1) })
+                r.addView(value)
+                r.addView(actionKey("▲", 1f, textSp = 22f) { change(1) })
+            })
+        }
+        countRow("Alphabets par auto send (1 se 8)", "cnt_letters", "alphabet")
+        countRow("Numbers par auto send (1 se 8)", "cnt_digits", "digit")
+
+        // ---- Tap time (Send spot ka tap kitne ms ka ho) ----
+        box.addView(label("Tap time (Send spot ke liye)"))
+        box.addView(makeRow { r ->
+            val tapValue = TextView(this)
+            tapValue.text = "$tapMs ms"
+            tapValue.textSize = 22f
+            tapValue.setTextColor(C_TEXT)
+            tapValue.gravity = Gravity.CENTER
+            tapValue.layoutParams = LinearLayout.LayoutParams(0, rowH, 1f)
+            fun changeTap(d: Int) {
+                tapMs = (tapMs + d).coerceIn(10, 200)
+                prefs.edit().putInt("tap_ms", tapMs).apply()
+                tapValue.text = "$tapMs ms"
+            }
+            r.addView(actionKey("▼", 1f, textSp = 22f) { changeTap(-10) })
+            r.addView(tapValue)
+            r.addView(actionKey("▲", 1f, textSp = 22f) { changeTap(10) })
+        })
+
         // ---- Themes ----
         box.addView(label("Themes"))
         for (start in THEMES.indices step 4) {
@@ -689,6 +757,30 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 for (i in start until minOf(start + 4, THEMES.size)) r.addView(themeSwatch(i))
             })
         }
+
+        // ---- Accessibility service status ----
+        box.addView(label("Accessibility service"))
+        val accText = TextView(this)
+        accText.textSize = 18f
+        accText.setTextColor(C_TEXT)
+        accText.gravity = Gravity.CENTER
+        accText.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
+        val accUpd: () -> Unit = {
+            accText.text = if (SendAccessibilityService.instance != null) "Chalu hai ✓" else "BAND hai ✗"
+        }
+        accUpd()
+        posRefresh.add(accUpd)
+        box.addView(accText)
+        box.addView(makeRow { r ->
+            r.addView(actionKey("Accessibility settings kholein", 1f, textSp = 14f) {
+                try {
+                    val it2 = android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(it2)
+                } catch (e: Exception) {
+                }
+            })
+        })
 
         // ---- Send spot (is app ke liye) ----
         box.addView(label("Send spot (is app ke liye)"))
@@ -709,7 +801,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             r.addView(actionKey("Set spot", 1f) { startCapture() })
             r.addView(actionKey("Test tap", 1f) {
                 if (cSendX > 0 && cSendY > 0) {
-                    SendAccessibilityService.instance?.tapAt(cSendX.toFloat(), cSendY.toFloat(), true)
+                    val sv = SendAccessibilityService.instance
+                    if (sv == null) {
+                        android.widget.Toast.makeText(this, "Accessibility service chalu nahi hai", android.widget.Toast.LENGTH_LONG).show()
+                    } else {
+                        sv.tapAt(cSendX.toFloat(), cSendY.toFloat(), true, tapMs.toLong())
+                    }
                 } else {
                     android.widget.Toast.makeText(this, "Pehle Set spot karein", android.widget.Toast.LENGTH_SHORT).show()
                 }
@@ -880,6 +977,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                     } else {
                         type(txt)
                         onTyped()
+                        if (!tapOnRelease()) checkCountSend()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -889,11 +987,13 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                         type((v as TextView).text.toString())
                         onTyped()
                     }
+                    checkCountSend()
                     scheduleAutoSend()
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
                     if (SHOW_PREVIEW) hidePreview()
+                    checkCountSend()
                     scheduleAutoSend()
                 }
             }
@@ -944,6 +1044,10 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private fun type(s: String) {
         currentInputConnection?.commitText(s, 1)
         pendingText = true
+        if (s.length == 1) {
+            if (s[0].isLetter()) letterCount++
+            else if (s[0].isDigit()) digitCount++
+        }
         if (s.length == 1 && (s[0].isLetter() || s[0] == '\'')) {
             currentWord += s
             requestSuggestions()
@@ -1011,7 +1115,16 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private fun deleteChars(n: Int) {
         val ic = currentInputConnection ?: return
         val sel = ic.getSelectedText(0)
-        if (!sel.isNullOrEmpty()) ic.commitText("", 1) else ic.deleteSurroundingText(n, 0)
+        if (!sel.isNullOrEmpty()) {
+            ic.commitText("", 1)
+            letterCount = 0
+            digitCount = 0
+        } else {
+            val removed = ic.getTextBeforeCursor(n, 0)?.toString() ?: ""
+            letterCount = (letterCount - removed.count { it.isLetter() }).coerceAtLeast(0)
+            digitCount = (digitCount - removed.count { it.isDigit() }).coerceAtLeast(0)
+            ic.deleteSurroundingText(n, 0)
+        }
         if (currentWord.isNotEmpty()) {
             currentWord = currentWord.dropLast(n)
             if (currentWord.isEmpty()) clearSuggestions() else requestSuggestions()
@@ -1040,30 +1153,49 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     // 3) Warna app ka action / SEND / Enter
     private fun sendMessage() {
         val svc = SendAccessibilityService.instance
-        var done = false
-        if (svc != null && cMode == 0) {
-            done = if (cSendX > 0 && cSendY > 0) {
-                svc.tapAt(cSendX.toFloat(), cSendY.toFloat())
-            } else {
-                svc.clickSend()
-            }
-        }
         cancelAutoSend()
         pendingText = false
-        if (!done) {
-            val ic = currentInputConnection
-            if (ic != null) {
-                val act = editorAction()
-                val multi = ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
-                if (act != EditorInfo.IME_ACTION_NONE) {
-                    ic.performEditorAction(act)
-                } else if (multi) {
-                    ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
-                } else {
-                    pressEnter(ic)
+        if (svc != null && cMode == 0) {
+            if (cSendX > 0 && cSendY > 0) {
+                // Saved jagah par seedha tap (sab se tez)
+                if (svc.tapAt(cSendX.toFloat(), cSendY.toFloat(), false, tapMs.toLong())) {
+                    afterSend()
+                    return
                 }
+            } else {
+                // "Send" button ki khoj background me hoti hai, taake keyboard atke nahi
+                afterSend()
+                try {
+                    bg.execute {
+                        val ok = svc.clickSend()
+                        if (!ok) mainHandler.post { sendByEditorAction() }
+                    }
+                } catch (e: Exception) {
+                    sendByEditorAction()
+                }
+                return
             }
         }
+        sendByEditorAction()
+        afterSend()
+    }
+
+    private fun sendByEditorAction() {
+        val ic = currentInputConnection ?: return
+        val act = editorAction()
+        val multi = ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        if (act != EditorInfo.IME_ACTION_NONE) {
+            ic.performEditorAction(act)
+        } else if (multi) {
+            ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
+        } else {
+            pressEnter(ic)
+        }
+    }
+
+    private fun afterSend() {
+        letterCount = 0
+        digitCount = 0
         currentWord = ""
         clearSuggestions()
         shiftState = 1
