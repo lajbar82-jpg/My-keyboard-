@@ -166,6 +166,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     @Volatile private var lastLocalWord = ""
     @Volatile private var lastLocal: List<String> = emptyList()
     private val bg = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // Send ka alag thread (suggestions ke kaam se na takraye)
+    private val sendExec = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private fun loadWords() {
         if (wordArr.isNotEmpty() || loadingWords) return
@@ -320,6 +322,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         hidePreview()
         mainHandler.removeCallbacksAndMessages(null)
         try { bg.shutdownNow() } catch (e: Exception) {}
+        try { sendExec.shutdownNow() } catch (e: Exception) {}
         spellChecker?.close()
         super.onDestroy()
     }
@@ -521,7 +524,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
-                    sendMessage()
+                    sendMessage(0L)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
@@ -1046,16 +1049,30 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     // 1) Accessibility chalu ho to app ka "Send" button dabata hai
     // 2) Warna app ka action / SEND / Enter
-    private fun sendMessage() {
+    // delayMs: abhi type kiya hua akshar app tak pahunchne ka thoda time (Send button tab hi enable hota hai)
+    private fun sendMessage(delayMs: Long = 30L) {
         val svc = SendAccessibilityService.instance
         cancelAutoSend()
         pendingText = false
         if (svc != null) {
-            // "Send" button ki khoj background me hoti hai, taake keyboard atke nahi
+            // "Send" button ki khoj background me hoti hai, taake keyboard atke nahi.
+            // Button abhi dikha nahi (text app tak pahunch raha ho) to chhoti chhoti der par dobara try karta hai,
+            // isliye pehle hi click me send ho jata hai.
             afterSend()
             try {
-                bg.execute {
-                    val ok = svc.clickSend()
+                sendExec.execute {
+                    if (delayMs > 0) {
+                        try { Thread.sleep(delayMs) } catch (e: Exception) {}
+                    }
+                    var ok = false
+                    var tries = 0
+                    while (!ok && tries < 6) {
+                        tries++
+                        ok = svc.clickSend(tries == 6)
+                        if (!ok && tries < 6) {
+                            try { Thread.sleep(40) } catch (e: Exception) {}
+                        }
+                    }
                     if (!ok) mainHandler.post { sendByEditorAction() }
                 }
             } catch (e: Exception) {
