@@ -126,8 +126,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     // ---- Is app ki settings memory me (taake send par disk na padhna pade) ----
     private var cAuto = false
+    private var cSendX = 0
+    private var cSendY = 0
     private fun loadAppPrefs() {
         val p = sp()
+        cSendX = p.getInt(pkgKey("send_x"), 0)
+        cSendY = p.getInt(pkgKey("send_y"), 0)
         cAuto = p.getBoolean(pkgKey("auto_send"), false)
     }
 
@@ -409,6 +413,22 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         mainHandler.removeCallbacks(suggestRunnable)
         mainHandler.post(suggestRunnable)
     }
+    // ---- Send spot: game ke Send button ki jagah ek baar touch karke save ----
+    private fun startCapture() {
+        val svc = SendAccessibilityService.instance ?: return
+        val kx = pkgKey("send_x")
+        val ky = pkgKey("send_y")
+        val p = sp()
+        svc.captureTap { x, y ->
+            p.edit().putInt(kx, x).putInt(ky, y).apply()
+            loadAppPrefs()
+            posRefresh.forEach { it() }
+        }
+    }
+    // Jagah save ho to ungli uthane par tap bhejte hain (ungli screen par ho to Android tap cancel kar deta hai)
+    private fun tapOnRelease(): Boolean =
+        cSendX > 0 && cSendY > 0 && SendAccessibilityService.instance != null
+
     private fun pick(w: String) {
         val ic = currentInputConnection ?: return
         ic.deleteSurroundingText(currentWord.length, 0)
@@ -488,9 +508,13 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
-                    sendMessage()
+                    if (!tapOnRelease()) sendMessage()
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
+                    v.isPressed = false
+                    if (tapOnRelease()) sendMessage()
+                }
+                MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
                 }
             }
@@ -663,6 +687,60 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 for (i in start until minOf(start + 4, THEMES.size)) r.addView(themeSwatch(i))
             })
         }
+
+        // ---- Send spot (is app ke liye) ----
+        box.addView(label("Send spot (is app ke liye)"))
+        val spotText = TextView(this)
+        spotText.textSize = 18f
+        spotText.setTextColor(C_TEXT)
+        spotText.gravity = Gravity.CENTER
+        spotText.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
+        val spotUpd: () -> Unit = {
+            val sx = prefs.getInt(pkgKey("send_x"), 0)
+            val sy = prefs.getInt(pkgKey("send_y"), 0)
+            spotText.text = if (sx > 0 && sy > 0) "Saved: $sx, $sy" else "Set nahi hai"
+        }
+        spotUpd()
+        posRefresh.add(spotUpd)
+        box.addView(spotText)
+        box.addView(makeRow { r ->
+            r.addView(actionKey("Set spot", 1f) { startCapture() })
+            r.addView(actionKey("Test tap", 1f) {
+                if (cSendX > 0 && cSendY > 0) {
+                    SendAccessibilityService.instance?.tapAt(cSendX.toFloat(), cSendY.toFloat())
+                }
+            })
+            r.addView(actionKey("Clear", 1f) {
+                prefs.edit().remove(pkgKey("send_x")).remove(pkgKey("send_y")).apply()
+                loadAppPrefs()
+                posRefresh.forEach { it() }
+            })
+        })
+
+        // ---- Send X / Y (haath se thoda adjust karne ke liye) ----
+        fun posRow(name: String, key: String): LinearLayout = makeRow { r ->
+            val v = TextView(this)
+            v.textSize = 18f
+            v.setTextColor(C_TEXT)
+            v.gravity = Gravity.CENTER
+            v.layoutParams = LinearLayout.LayoutParams(0, rowH, 2f)
+            val upd: () -> Unit = { v.text = "$name: ${prefs.getInt(pkgKey(key), 0)}" }
+            upd()
+            posRefresh.add(upd)
+            r.addView(actionKey("-", 1f) {
+                prefs.edit().putInt(pkgKey(key), (prefs.getInt(pkgKey(key), 0) - 10).coerceAtLeast(0)).apply()
+                loadAppPrefs()
+                posRefresh.forEach { it() }
+            })
+            r.addView(v)
+            r.addView(actionKey("+", 1f) {
+                prefs.edit().putInt(pkgKey(key), prefs.getInt(pkgKey(key), 0) + 10).apply()
+                loadAppPrefs()
+                posRefresh.forEach { it() }
+            })
+        }
+        box.addView(posRow("Send X", "send_x"))
+        box.addView(posRow("Send Y", "send_y"))
 
         scroll.addView(box)
         outer.addView(scroll)
@@ -934,13 +1012,18 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
     }
 
-    // 1) Accessibility se app ka "Send" button seedha dabata hai
-    // 2) Na mile to app ka action / SEND / Enter
+    // 1) Is app ke liye "Send spot" saved ho to seedha wahan tap
+    // 2) Warna accessibility se app ka "Send" button
+    // 3) Warna app ka action / SEND / Enter
     private fun sendMessage() {
         val svc = SendAccessibilityService.instance
         var done = false
         if (svc != null) {
-            done = svc.clickSend()
+            done = if (cSendX > 0 && cSendY > 0) {
+                svc.tapAt(cSendX.toFloat(), cSendY.toFloat())
+            } else {
+                svc.clickSend()
+            }
         }
         cancelAutoSend()
         pendingText = false
