@@ -39,7 +39,8 @@ private class KbTheme(
     val divider: String,
     val text: String,
     val accent: String,
-    val accentPressed: String
+    val accentPressed: String,
+    val bgName: String = ""      // res/drawable me image ka naam (khali = sirf rang)
 )
 
 private val THEMES = listOf(
@@ -52,6 +53,30 @@ private val THEMES = listOf(
     KbTheme("Rose",     "3A1C2B", "7A3B5A", "5A2A43", "8C4A6B", "FFFFFF", "FF4D8D", "D63A75"),
     KbTheme("Sunset",   "2B1810", "6B3A22", "4A2616", "7D4A30", "FFF1E6", "FF9F1C", "D98200")
 )
+
+// Picture ko bina kheenche poori keyboard par fit karta hai (center crop)
+private class CropDrawable(private val bmp: android.graphics.Bitmap, private val dim: Int = 0) : Drawable() {
+    private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    override fun draw(c: android.graphics.Canvas) {
+        val b = bounds
+        if (b.width() <= 0 || b.height() <= 0) return
+        val s = maxOf(b.width().toFloat() / bmp.width, b.height().toFloat() / bmp.height)
+        val sw = b.width() / s
+        val sh = b.height() / s
+        val l = (bmp.width - sw) / 2f
+        val t = (bmp.height - sh) / 2f
+        c.drawBitmap(
+            bmp,
+            android.graphics.Rect(l.toInt(), t.toInt(), (l + sw).toInt(), (t + sh).toInt()),
+            b, paint
+        )
+        if (dim > 0) c.drawColor(Color.argb(dim, 0, 0, 0))   // text saaf dikhne ke liye halka andhera
+    }
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = android.graphics.PixelFormat.OPAQUE
+}
 
 class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var KEY_H = 52      // key height (dp)
@@ -242,6 +267,40 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         (v * resources.displayMetrics.density).toInt()
     private fun hexColor(hex: String): Int = Color.parseColor("#$hex")
 
+    // Settings page khule to uska background picture (res/drawable/settings_bg.jpg), warna theme ka rang
+    private var bgKey = "#"
+    private val bmpCache = HashMap<String, android.graphics.Bitmap>()
+    private fun loadBmp(name: String): android.graphics.Bitmap? {
+        return try {
+            val id = resources.getIdentifier(name, "drawable", packageName)
+            if (id == 0) return null
+            val o = android.graphics.BitmapFactory.Options()
+            o.inJustDecodeBounds = true
+            android.graphics.BitmapFactory.decodeResource(resources, id, o)
+            var sample = 1
+            while (o.outWidth / (sample * 2) >= 1200) sample *= 2
+            val o2 = android.graphics.BitmapFactory.Options()
+            o2.inSampleSize = sample
+            android.graphics.BitmapFactory.decodeResource(resources, id, o2)
+        } catch (e: Throwable) {
+            null
+        }
+    }
+    private fun applyRootBg(force: Boolean = false) {
+        val name = if (page == 3) "settings_bg" else THEMES[curTheme].bgName
+        val key = "$name|$curTheme"
+        if (!force && key == bgKey) return
+        bgKey = key
+        if (name.isNotEmpty()) {
+            val bmp = bmpCache[name] ?: loadBmp(name)?.also { bmpCache[name] = it }
+            if (bmp != null) {
+                root.background = CropDrawable(bmp, if (page == 3) 110 else 0)
+                return
+            }
+        }
+        root.setBackgroundColor(C_BG)
+    }
+
     private fun applyTheme(idx: Int) {
         curTheme = idx.coerceIn(0, THEMES.size - 1)
         val t = THEMES[curTheme]
@@ -264,7 +323,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         loadAppPrefs()
         root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(C_BG)
+        applyRootBg(true)
         root.isMotionEventSplittingEnabled = true
         root.setPadding(dp(3), dp(2), dp(3), dp(8))
         try { spellChecker?.close() } catch (e: Exception) {}
@@ -280,7 +339,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
     private fun build() {
         hidePreview()
-        root.setBackgroundColor(C_BG)
+        applyRootBg(true)
         root.removeAllViews()
         sugViews.clear()
         posRefresh.clear()
@@ -356,6 +415,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         numbersView?.visibility = if (page == 1) View.VISIBLE else View.GONE
         emojiView?.visibility = if (page == 2) View.VISIBLE else View.GONE
         settingsView?.visibility = if (page == 3) View.VISIBLE else View.GONE
+        applyRootBg()
         syncSpot()
     }
 
@@ -862,6 +922,28 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         })
 
         scroll.addView(box)
+
+        // ---- Upar ke dono konon par "Made by 6rDOLLAR" ----
+        val header = LinearLayout(this)
+        header.orientation = LinearLayout.HORIZONTAL
+        header.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(24)
+        )
+        fun credit(g: Int): TextView {
+            val tv = TextView(this)
+            tv.text = "Made by 6rDOLLAR"
+            tv.textSize = 11f
+            tv.setTextColor(C_TEXT)
+            tv.alpha = 0.7f
+            tv.gravity = g or Gravity.CENTER_VERTICAL
+            tv.setPadding(dp(8), 0, dp(8), 0)
+            tv.layoutParams = LinearLayout.LayoutParams(0, dp(24), 1f)
+            return tv
+        }
+        header.addView(credit(Gravity.START))
+        header.addView(credit(Gravity.END))
+        outer.addView(header)
+
         outer.addView(scroll)
         outer.addView(makeRow { r ->
             r.addView(actionKey("Reset", 1f) { changeHeight(52) })
