@@ -47,7 +47,7 @@ class SendAccessibilityService : AccessibilityService() {
     }
 
     // App ka "Send" button dhoond kar dabata hai.
-    // deep = false : sirf tez raasta (retry ke beech me), deep = true : dheema raasta bhi (150 ms tak)
+    // deep = false : sirf tez raasta (kam se kam IPC), deep = true : poora tree bhi (120 ms tak)
     fun clickSend(deep: Boolean = true): Boolean {
         return try {
             val roots = candidateRoots()
@@ -55,7 +55,7 @@ class SendAccessibilityService : AccessibilityService() {
                 if (fastClick(r)) return true
             }
             if (deep) {
-                searchDeadline = SystemClock.uptimeMillis() + 150
+                searchDeadline = SystemClock.uptimeMillis() + 120
                 for (r in roots) {
                     if (findAndClickSend(r)) return true
                 }
@@ -66,32 +66,14 @@ class SendAccessibilityService : AccessibilityService() {
         }
     }
 
-    // Game jaisi screen? Bahut kam nodes = game sab khud draw karta hai, Send button accessibility ko nahi dikhta
-    fun isUiPoor(): Boolean {
-        return try {
-            val queue = ArrayList<AccessibilityNodeInfo>()
-            queue.addAll(candidateRoots())
-            if (queue.isEmpty()) return false
-            var i = 0
-            while (i < queue.size && i < 8) {
-                val n = queue[i]
-                i++
-                for (c in 0 until n.childCount) {
-                    val ch = n.getChild(c)
-                    if (ch != null) queue.add(ch)
-                }
-            }
-            queue.size < 8
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    // App ki windows (keyboard ki apni window chhod kar)
+    // App ki window. Pehle active window (ek hi call); wo keyboard ki apni ho ya na mile tabhi baaki windows dekhte hain
     private fun candidateRoots(): List<AccessibilityNodeInfo> {
         val list = ArrayList<AccessibilityNodeInfo>()
         val active = rootInActiveWindow
-        if (active != null && active.packageName?.toString() != packageName) list.add(active)
+        if (active != null && active.packageName?.toString() != packageName) {
+            list.add(active)
+            return list
+        }
         try {
             for (w in windows) {
                 if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
@@ -143,7 +125,7 @@ class SendAccessibilityService : AccessibilityService() {
         return false
     }
 
-    // Dheema raasta: poora tree dekhta hai (sirf id wale icon button bhi mil jate hain)
+    // Dheema raasta: tree dekhta hai (sirf id wale icon button bhi mil jate hain)
     private fun findAndClickSend(node: AccessibilityNodeInfo?): Boolean {
         if (node == null) return false
         if (SystemClock.uptimeMillis() > searchDeadline) return false
