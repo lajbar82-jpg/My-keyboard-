@@ -95,8 +95,11 @@ class SendAccessibilityService : AccessibilityService() {
     }
 
     // ---------------- Games ke liye: X/Y par seedha tap (40 ms, games ke liye) ----------------
-    fun tapAt(x: Float, y: Float): Boolean {
-        if (x <= 0f || y <= 0f) return false
+    fun tapAt(x: Float, y: Float, debug: Boolean = false): Boolean {
+        if (x <= 0f || y <= 0f) {
+            if (debug) toast("Send spot set nahi hai")
+            return false
+        }
         val cached = cachedGesture
         val gesture: GestureDescription
         if (cached != null && cachedX == x && cachedY == y) {
@@ -112,22 +115,36 @@ class SendAccessibilityService : AccessibilityService() {
             cachedY = y
             gesture = built
         }
-        return doTap(gesture, 1)
+        return doTap(gesture, 1, debug)
     }
 
     // Android tap cancel kar de to khud dobara try karta hai (3 baar tak)
-    private fun doTap(gesture: GestureDescription, attempt: Int): Boolean {
+    // debug = true (Test tap) par screen par result ka message dikhta hai
+    private fun doTap(gesture: GestureDescription, attempt: Int, debug: Boolean): Boolean {
         return try {
-            dispatchGesture(gesture, object : GestureResultCallback() {
+            val ok = dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(g: GestureDescription?) {
+                    if (debug) toast("Tap bhej diya: ${cachedX.toInt()}, ${cachedY.toInt()}")
+                }
+
                 override fun onCancelled(g: GestureDescription?) {
                     if (attempt < 3) {
-                        handler.postDelayed({ doTap(gesture, attempt + 1) }, 25L)
+                        handler.postDelayed({ doTap(gesture, attempt + 1, debug) }, 25L)
+                    } else if (debug) {
+                        toast("Tap cancel ho gaya")
                     }
                 }
             }, null)
+            if (!ok && debug) toast("Android ne tap nahi liya: accessibility me gesture permission band hai")
+            ok
         } catch (e: Exception) {
+            if (debug) toast("Tap error: ${e.message}")
             false
         }
+    }
+
+    private fun toast(msg: String) {
+        handler.post { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
     }
 
     // ---------------- "Set spot": screen par ek baar touch karo, jagah save ----------------
