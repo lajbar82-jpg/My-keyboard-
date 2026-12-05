@@ -9,6 +9,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -26,6 +27,7 @@ class SendAccessibilityService : AccessibilityService() {
 
     private val main = Handler(Looper.getMainLooper())
     private var captureView: View? = null
+    @Volatile private var searchDeadline = Long.MAX_VALUE
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -140,6 +142,24 @@ class SendAccessibilityService : AccessibilityService() {
     fun clickSend(): Boolean {
         val root = rootInActiveWindow ?: return false
         return try {
+            // Tez raasta: system se seedha "send" wale nodes maangte hain (ek hi call)
+            val found = root.findAccessibilityNodeInfosByText("send")
+            if (found != null) {
+                for (n in found) {
+                    if (!n.isEnabled) continue
+                    var t: AccessibilityNodeInfo? = n
+                    var hops = 0
+                    while (t != null && !t.isClickable && hops < 5) {
+                        t = t.parent
+                        hops++
+                    }
+                    if (t != null && t.isClickable &&
+                        t.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    ) return true
+                }
+            }
+            // Dheema raasta, par sirf 150 ms tak
+            searchDeadline = SystemClock.uptimeMillis() + 150
             findAndClickSend(root)
         } catch (e: Exception) {
             false
@@ -148,6 +168,7 @@ class SendAccessibilityService : AccessibilityService() {
 
     private fun findAndClickSend(node: AccessibilityNodeInfo?): Boolean {
         if (node == null) return false
+        if (SystemClock.uptimeMillis() > searchDeadline) return false
 
         val text = node.text?.toString()?.lowercase() ?: ""
         val desc = node.contentDescription?.toString()?.lowercase() ?: ""
