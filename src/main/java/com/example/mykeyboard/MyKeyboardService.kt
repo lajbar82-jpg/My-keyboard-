@@ -125,13 +125,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         base + "_" + (currentInputEditorInfo?.packageName ?: "")
 
     // ---- Is app ki settings memory me (taake send par disk na padhna pade) ----
-    private var cSendX = 0
-    private var cSendY = 0
     private var cAuto = false
     private fun loadAppPrefs() {
         val p = sp()
-        cSendX = p.getInt(pkgKey("send_x"), 0)
-        cSendY = p.getInt(pkgKey("send_y"), 0)
         cAuto = p.getBoolean(pkgKey("auto_send"), false)
     }
 
@@ -288,7 +284,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         pendingText = false
         cancelAutoSend()
         loadAppPrefs()
-        applyDotForApp()
         val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
         shiftState =
             if (before.isBlank() || (before.length == 2 && before[1] == ' ' && before[0] in ".!?")) 1 else 0
@@ -414,28 +409,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         mainHandler.removeCallbacks(suggestRunnable)
         mainHandler.post(suggestRunnable)
     }
-    // ---- Floating dot (gol icon): is app ke liye send position set karta hai ----
-    private fun showDot(locked: Boolean) {
-        val svc = SendAccessibilityService.instance ?: return
-        val kx = pkgKey("send_x")
-        val ky = pkgKey("send_y")
-        val p = sp()
-        svc.showDot(p.getInt(kx, 0), p.getInt(ky, 0), locked) { x, y ->
-            p.edit().putInt(kx, x).putInt(ky, y).apply()
-            loadAppPrefs()
-            posRefresh.forEach { it() }
-        }
-    }
-    private fun applyDotForApp() {
-        val svc = SendAccessibilityService.instance ?: return
-        if (sp().getBoolean(pkgKey("dot_on"), false)) showDot(true) else svc.hideDot()
-    }
-    private fun hideDotForApp() {
-        sp().edit().putBoolean(pkgKey("dot_on"), false).apply()
-        SendAccessibilityService.instance?.hideDot()
-        posRefresh.forEach { it() }
-    }
-
     private fun pick(w: String) {
         val ic = currentInputConnection ?: return
         ic.deleteSurroundingText(currentWord.length, 0)
@@ -691,73 +664,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             })
         }
 
-        // ---- Send position (is app ke liye) ----
-        box.addView(label("Send position (is app ke liye)"))
-        fun posRow(name: String, key: String): LinearLayout = makeRow { r ->
-            val v = TextView(this)
-            v.textSize = 18f
-            v.setTextColor(C_TEXT)
-            v.gravity = Gravity.CENTER
-            v.layoutParams = LinearLayout.LayoutParams(0, rowH, 2f)
-            val upd: () -> Unit = { v.text = "$name: ${prefs.getInt(pkgKey(key), 0)}" }
-            upd()
-            posRefresh.add(upd)
-            r.addView(actionKey("-", 1f) {
-                prefs.edit().putInt(pkgKey(key), (prefs.getInt(pkgKey(key), 0) - 10).coerceAtLeast(0)).apply()
-                loadAppPrefs()
-                upd()
-            })
-            r.addView(v)
-            r.addView(actionKey("+", 1f) {
-                prefs.edit().putInt(pkgKey(key), prefs.getInt(pkgKey(key), 0) + 10).apply()
-                loadAppPrefs()
-                upd()
-            })
-        }
-        box.addView(posRow("Send X", "send_x"))
-        box.addView(posRow("Send Y", "send_y"))
-        box.addView(makeRow { r ->
-            r.addView(actionKey("Test tap", 1f) {
-                SendAccessibilityService.instance?.tapAt(cSendX.toFloat(), cSendY.toFloat())
-            })
-            r.addView(actionKey("Clear", 1f) {
-                prefs.edit().remove(pkgKey("send_x")).remove(pkgKey("send_y")).apply()
-                loadAppPrefs()
-                posRefresh.forEach { it() }
-            })
-        })
-
-        // ---- Floating dot (is app ke liye) ----
-        box.addView(label("Floating dot (is app ke liye)"))
-        box.addView(makeRow { r ->
-            val toggle = styledKey("Dot OFF", 1f, true, 16f)
-            val upd: () -> Unit = {
-                val on = prefs.getBoolean(pkgKey("dot_on"), false)
-                toggle.text = if (on) "Dot ON" else "Dot OFF"
-                toggle.background = dr(if (on) dBlue else dSpecial)
-                toggle.setTextColor(if (on) Color.WHITE else C_TEXT)
-            }
-            upd()
-            posRefresh.add(upd)
-            toggle.setOnClickListener {
-                val newVal = !prefs.getBoolean(pkgKey("dot_on"), false)
-                prefs.edit().putBoolean(pkgKey("dot_on"), newVal).apply()
-                if (newVal) showDot(false) else SendAccessibilityService.instance?.hideDot()
-                upd()
-            }
-            r.addView(toggle)
-            r.addView(actionKey("Move dot", 1f) {
-                prefs.edit().putBoolean(pkgKey("dot_on"), true).apply()
-                showDot(false)
-                posRefresh.forEach { it() }
-            })
-        })
-
         scroll.addView(box)
         outer.addView(scroll)
         outer.addView(makeRow { r ->
             r.addView(actionKey("Reset", 1f) { changeHeight(52) })
-            val done = actionKey("Done", 1f) { hideDotForApp(); page = 0; showPage() }
+            val done = actionKey("Done", 1f) { page = 0; showPage() }
             done.background = dr(dBlue)
             done.setTextColor(Color.WHITE)
             r.addView(done)
@@ -1023,18 +934,13 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
     }
 
-    // 1) Is app ke liye X/Y saved ho to SEEDHA tap (sab se pehle, koi delay nahi)
-    // 2) Warna accessibility se "Send" button
-    // 3) Warna app ka action / SEND / Enter
+    // 1) Accessibility se app ka "Send" button seedha dabata hai
+    // 2) Na mile to app ka action / SEND / Enter
     private fun sendMessage() {
         val svc = SendAccessibilityService.instance
         var done = false
         if (svc != null) {
-            done = if (cSendX > 0 && cSendY > 0) {
-                svc.tapAt(cSendX.toFloat(), cSendY.toFloat())
-            } else {
-                svc.clickSend()
-            }
+            done = svc.clickSend()
         }
         cancelAutoSend()
         pendingText = false
