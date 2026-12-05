@@ -1,5 +1,6 @@
 package com.example.mykeyboard
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -25,6 +26,7 @@ import android.view.textservice.TextServicesManager
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import java.util.Locale
 
@@ -122,10 +124,21 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private fun pkgKey(base: String): String =
         base + "_" + (currentInputEditorInfo?.packageName ?: "")
 
+    // ---- Is app ki settings memory me (taake send par disk na padhna pade) ----
+    private var cSendX = 0
+    private var cSendY = 0
+    private var cAuto = false
+    private fun loadAppPrefs() {
+        val p = sp()
+        cSendX = p.getInt(pkgKey("send_x"), 0)
+        cSendY = p.getInt(pkgKey("send_y"), 0)
+        cAuto = p.getBoolean(pkgKey("auto_send"), false)
+    }
+
     // ---- Auto send (ungli hatane ke baad X ms me khud send) ----
-    private var autoSendMs = 200          // 50 se 500 ms (sab apps ke liye ek)
-    private var pendingText = false       // kuch type hua hai jo abhi send nahi hua
-    private fun autoSendOn(): Boolean = sp().getBoolean(pkgKey("auto_send"), false)
+    private var autoSendMs = 200          // 50 se 500 ms
+    private var pendingText = false
+    private fun autoSendOn(): Boolean = cAuto
     private val autoSendRunnable = Runnable {
         if (pendingText && autoSendOn()) sendMessage()
     }
@@ -148,6 +161,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     // ---- Dictionary (assets/words.txt): sorted array + binary search ----
     @Volatile private var wordArr: Array<String> = emptyArray()
     @Volatile private var loadingWords = false
+    @Volatile private var lastLocalWord = ""
+    @Volatile private var lastLocal: List<String> = emptyList()
+    private val bg = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private fun loadWords() {
         if (wordArr.isNotEmpty() || loadingWords) return
@@ -223,6 +239,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         KEY_H = prefs.getInt("key_h", 52)
         autoSendMs = prefs.getInt("auto_send_ms", 200).coerceIn(50, 500)
         applyTheme(prefs.getInt("theme", 0))
+        loadAppPrefs()
         root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(C_BG)
@@ -270,6 +287,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         currentWord = ""
         pendingText = false
         cancelAutoSend()
+        loadAppPrefs()
         val before = currentInputConnection?.getTextBeforeCursor(2, 0)?.toString() ?: ""
         shiftState =
             if (before.isBlank() || (before.length == 2 && before[1] == ' ' && before[0] in ".!?")) 1 else 0
@@ -293,6 +311,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     override fun onDestroy() {
         hidePreview()
         mainHandler.removeCallbacksAndMessages(null)
+        try { bg.shutdownNow() } catch (e: Exception) {}
         spellChecker?.close()
         super.onDestroy()
     }
@@ -351,6 +370,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         gear.layoutParams = LinearLayout.LayoutParams(dp(48), dp(STRIP_H))
         gear.setOnClickListener {
             cancelAutoSend()
+            loadAppPrefs()
             page = 3
             showPage()
             posRefresh.forEach { it() }
@@ -371,8 +391,25 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         mainHandler.removeCallbacks(suggestRunnable)
         if (lastSuggestions.isNotEmpty()) updateSuggestions(emptyList())
     }
+
+    // Dictionary ki search background me hoti hai, taake typing aur send atke nahi
     private fun requestSuggestions() {
-        updateSuggestions((listOf(currentWord) + localSuggest(currentWord)).distinct().take(3))
+        val word = currentWord
+        updateSuggestions(listOf(word))
+        try {
+            bg.execute {
+                if (word != currentWord) return@execute
+                val res = localSuggest(word)
+                lastLocalWord = word
+                lastLocal = res
+                mainHandler.post {
+                    if (word == currentWord) {
+                        updateSuggestions((listOf(word) + res).distinct().take(3))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+        }
         mainHandler.removeCallbacks(suggestRunnable)
         mainHandler.post(suggestRunnable)
     }
@@ -390,7 +427,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val list = mutableListOf<String>()
         for (i in 0 until info.suggestionsCount) list.add(info.getSuggestionAt(i))
         val word = currentWord
-        val out = (listOf(word) + localSuggest(word) + list).distinct().take(3)
+        val local = if (lastLocalWord == word) lastLocal else emptyList()
+        val out = (listOf(word) + local + list).distinct().take(3)
         mainHandler.post {
             if (currentWord.isNotEmpty() && currentWord == word) updateSuggestions(out)
         }
@@ -445,7 +483,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         return box
     }
 
-    // Send key: touch DOWN par hi chal jata hai (fast)
+    // Send key: touch DOWN par hi chal jata hai (sab se fast)
     private fun sendKey(weight: Float): TextView {
         val t = styledKey("send", weight, true, 16f)
         t.background = dr(dBlue)
@@ -559,7 +597,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             r.addView(actionKey("▲", 1f, textSp = 22f) { changeHeight(KEY_H + 2) })
         })
 
-        // ---- Auto send ----
+        // ---- Auto send ON/OFF ----
         box.addView(label("Auto send (is app ke liye)"))
         box.addView(makeRow { r ->
             val toggle = styledKey("OFF", 1f, true, 18f)
@@ -574,31 +612,53 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             toggle.setOnClickListener {
                 val newVal = !autoSendOn()
                 prefs.edit().putBoolean(pkgKey("auto_send"), newVal).apply()
+                loadAppPrefs()
                 if (!newVal) cancelAutoSend()
                 upd()
             }
             r.addView(toggle)
         })
-        box.addView(label("Auto send speed (ms)"))
-        box.addView(makeRow { r ->
-            val v = TextView(this)
-            v.text = "$autoSendMs ms"
-            v.textSize = 20f
-            v.setTextColor(C_TEXT)
-            v.gravity = Gravity.CENTER
-            v.layoutParams = LinearLayout.LayoutParams(0, rowH, 2f)
-            r.addView(actionKey("▼", 1f, textSp = 22f) {
-                autoSendMs = (autoSendMs - 50).coerceAtLeast(50)
-                prefs.edit().putInt("auto_send_ms", autoSendMs).apply()
-                v.text = "$autoSendMs ms"
-            })
-            r.addView(v)
-            r.addView(actionKey("▲", 1f, textSp = 22f) {
-                autoSendMs = (autoSendMs + 50).coerceAtMost(500)
-                prefs.edit().putInt("auto_send_ms", autoSendMs).apply()
-                v.text = "$autoSendMs ms"
-            })
+
+        // ---- Auto send speed: slider (50 se 500 ms) ----
+        val msText = TextView(this)
+        msText.text = "Speed: $autoSendMs ms"
+        msText.textSize = 20f
+        msText.setTextColor(C_TEXT)
+        msText.gravity = Gravity.CENTER
+        msText.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
+        box.addView(msText)
+
+        val seek = SeekBar(this)
+        seek.max = 45                                   // 0..45 => 50..500 ms (10-10 step)
+        seek.progress = ((autoSendMs - 50) / 10).coerceIn(0, 45)
+        val accent = hexColor(THEMES[curTheme].accent)
+        seek.progressTintList = ColorStateList.valueOf(accent)
+        seek.thumbTintList = ColorStateList.valueOf(accent)
+        seek.setPadding(dp(18), 0, dp(18), 0)
+        seek.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
+        seek.setOnTouchListener { v, _ ->
+            v.parent.requestDisallowInterceptTouchEvent(true)
+            false
+        }
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                autoSendMs = 50 + progress * 10
+                msText.text = "Speed: $autoSendMs ms"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                sp().edit().putInt("auto_send_ms", autoSendMs).apply()
+            }
         })
+        box.addView(seek)
+
+        val hint = TextView(this)
+        hint.text = "50 ms = sab se tez          500 ms = dheema"
+        hint.textSize = 12f
+        hint.setTextColor(C_TEXT)
+        hint.gravity = Gravity.CENTER
+        hint.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28))
+        box.addView(hint)
 
         // ---- Themes ----
         box.addView(label("Themes"))
@@ -621,11 +681,13 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             posRefresh.add(upd)
             r.addView(actionKey("-", 1f) {
                 prefs.edit().putInt(pkgKey(key), (prefs.getInt(pkgKey(key), 0) - 10).coerceAtLeast(0)).apply()
+                loadAppPrefs()
                 upd()
             })
             r.addView(v)
             r.addView(actionKey("+", 1f) {
                 prefs.edit().putInt(pkgKey(key), prefs.getInt(pkgKey(key), 0) + 10).apply()
+                loadAppPrefs()
                 upd()
             })
         }
@@ -633,13 +695,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         box.addView(posRow("Send Y", "send_y"))
         box.addView(makeRow { r ->
             r.addView(actionKey("Test tap", 1f) {
-                SendAccessibilityService.instance?.tapAt(
-                    prefs.getInt(pkgKey("send_x"), 0).toFloat(),
-                    prefs.getInt(pkgKey("send_y"), 0).toFloat()
-                )
+                SendAccessibilityService.instance?.tapAt(cSendX.toFloat(), cSendY.toFloat())
             })
             r.addView(actionKey("Clear", 1f) {
                 prefs.edit().remove(pkgKey("send_x")).remove(pkgKey("send_y")).apply()
+                loadAppPrefs()
                 posRefresh.forEach { it() }
             })
         })
@@ -914,33 +974,33 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
     }
 
-    // 1) Is app ke liye X/Y saved ho to seedha tap (fast)
+    // 1) Is app ke liye X/Y saved ho to SEEDHA tap (sab se pehle, koi delay nahi)
     // 2) Warna accessibility se "Send" button
     // 3) Warna app ka action / SEND / Enter
     private fun sendMessage() {
+        val svc = SendAccessibilityService.instance
+        var done = false
+        if (svc != null) {
+            done = if (cSendX > 0 && cSendY > 0) {
+                svc.tapAt(cSendX.toFloat(), cSendY.toFloat())
+            } else {
+                svc.clickSend()
+            }
+        }
         cancelAutoSend()
         pendingText = false
-        val ic = currentInputConnection ?: return
-        val prefs = sp()
-        val sx = prefs.getInt(pkgKey("send_x"), -1)
-        val sy = prefs.getInt(pkgKey("send_y"), -1)
-        val svc = SendAccessibilityService.instance
-
-        var done = false
-        if (svc != null && sx > 0 && sy > 0) {
-            done = svc.tapAt(sx.toFloat(), sy.toFloat())
-        } else if (svc != null) {
-            done = svc.clickSend()
-        }
         if (!done) {
-            val act = editorAction()
-            val multi = ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
-            if (act != EditorInfo.IME_ACTION_NONE) {
-                ic.performEditorAction(act)
-            } else if (multi) {
-                ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
-            } else {
-                pressEnter(ic)
+            val ic = currentInputConnection
+            if (ic != null) {
+                val act = editorAction()
+                val multi = ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+                if (act != EditorInfo.IME_ACTION_NONE) {
+                    ic.performEditorAction(act)
+                } else if (multi) {
+                    ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
+                } else {
+                    pressEnter(ic)
+                }
             }
         }
         currentWord = ""
