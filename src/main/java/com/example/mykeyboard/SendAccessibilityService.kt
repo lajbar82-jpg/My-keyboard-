@@ -16,6 +16,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.TextView
 
 class SendAccessibilityService : AccessibilityService() {
@@ -138,32 +139,60 @@ class SendAccessibilityService : AccessibilityService() {
         }
     }
 
-    // Normal chat apps me "Send" button dhoond kar dabata hai
-    fun clickSend(): Boolean {
-        val root = rootInActiveWindow ?: return false
+    // Normal chat apps me "Send" button dhoond kar dabata hai.
+    // deep = false : sirf tez raasta (retry ke beech me), deep = true : dheema raasta bhi (150 ms tak)
+    fun clickSend(deep: Boolean = true): Boolean {
         return try {
-            // Tez raasta: system se seedha "send" wale nodes maangte hain (ek hi call)
-            val found = root.findAccessibilityNodeInfosByText("send")
-            if (found != null) {
-                for (n in found) {
-                    if (!n.isEnabled) continue
-                    var t: AccessibilityNodeInfo? = n
-                    var hops = 0
-                    while (t != null && !t.isClickable && hops < 5) {
-                        t = t.parent
-                        hops++
-                    }
-                    if (t != null && t.isClickable &&
-                        t.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                    ) return true
+            val roots = candidateRoots()
+            for (r in roots) {
+                if (fastClick(r)) return true
+            }
+            if (deep) {
+                searchDeadline = SystemClock.uptimeMillis() + 150
+                for (r in roots) {
+                    if (findAndClickSend(r)) return true
                 }
             }
-            // Dheema raasta, par sirf 150 ms tak
-            searchDeadline = SystemClock.uptimeMillis() + 150
-            findAndClickSend(root)
+            false
         } catch (e: Exception) {
             false
         }
+    }
+
+    // App ki windows (keyboard ki apni window chhod kar)
+    private fun candidateRoots(): List<AccessibilityNodeInfo> {
+        val list = ArrayList<AccessibilityNodeInfo>()
+        val active = rootInActiveWindow
+        if (active != null && active.packageName?.toString() != packageName) list.add(active)
+        try {
+            for (w in windows) {
+                if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    val r = w.root
+                    if (r != null && r.packageName?.toString() != packageName) list.add(r)
+                }
+            }
+        } catch (e: Exception) {
+        }
+        if (list.isEmpty() && active != null) list.add(active)
+        return list
+    }
+
+    // System se seedha "send" wale nodes maangte hain (ek hi call)
+    private fun fastClick(root: AccessibilityNodeInfo): Boolean {
+        val found = root.findAccessibilityNodeInfosByText("send") ?: return false
+        for (n in found) {
+            if (!n.isEnabled) continue
+            var t: AccessibilityNodeInfo? = n
+            var hops = 0
+            while (t != null && !t.isClickable && hops < 5) {
+                t = t.parent
+                hops++
+            }
+            if (t != null && t.isClickable &&
+                t.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            ) return true
+        }
+        return false
     }
 
     private fun findAndClickSend(node: AccessibilityNodeInfo?): Boolean {
