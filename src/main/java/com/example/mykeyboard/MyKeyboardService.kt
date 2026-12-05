@@ -293,20 +293,23 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        currentWord = ""
-        pendingText = false
-        letterCount = 0
-        digitCount = 0
-        cancelAutoSend()
         loadAppPrefs()
-        // App se text padhne (blocking) ki jagah EditorInfo se cursor position lete hain
-        shiftState = if ((info?.initialSelStart ?: 0) <= 0) 1 else 0
-        val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
-        page = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) 1 else 0
+        // Naya text box ho tabhi sab reset. Restart (jaise send ke baad) par ginti, timer, page nahi chhedte.
+        if (!restarting) {
+            currentWord = ""
+            pendingText = false
+            letterCount = 0
+            digitCount = 0
+            cancelAutoSend()
+            // App se text padhne (blocking) ki jagah EditorInfo se cursor position lete hain
+            shiftState = if ((info?.initialSelStart ?: 0) <= 0) 1 else 0
+            val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
+            page = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) 1 else 0
+        }
         if (::root.isInitialized && lettersView != null) {
             showPage()
             refreshShift()
-            clearSuggestions()
+            if (!restarting) clearSuggestions()
             posRefresh.forEach { it() }
         }
     }
@@ -444,9 +447,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val ic = currentInputConnection ?: return
         ic.deleteSurroundingText(currentWord.length, 0)
         ic.commitText("$w ", 1)
+        letterCount = (letterCount - currentWord.count { it.isLetter() }).coerceAtLeast(0) + w.count { it.isLetter() }
         currentWord = ""
         pendingText = true
         clearSuggestions()
+        checkCountSend()
         scheduleAutoSend()
     }
     override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) {
@@ -548,7 +553,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         left.addView(makeRow { r ->
             r.addView(actionKey("abc", 1f) { page = 0; showPage() })
             r.addView(charKey("0"))
-            r.addView(charKey("."))
+            val numSpace = styledKey("space", 1f, false, 16f)
+            numSpace.setOnClickListener { spaceAction() }
+            r.addView(numSpace)
         })
         val right = LinearLayout(this)
         right.orientation = LinearLayout.VERTICAL
@@ -862,7 +869,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.setOnClickListener { action() }
         return t
     }
-    // Key dabate hi type hota hai. Ungli hatate hi auto send ka timer shuru hota hai.
+    // Key dabate hi type hota hai. Ginti poori ho to turant send. Ungli hatate hi auto send ka timer shuru hota hai.
     private fun charKey(label: String, weight: Float = 1f, onTyped: () -> Unit = {}): TextView {
         val t = styledKey(label, weight, false, 30f)
         t.setOnTouchListener { v, e ->
@@ -885,14 +892,13 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                         hidePreview()
                         type((v as TextView).text.toString())
                         onTyped()
+                        checkCountSend()
                     }
-                    checkCountSend()
                     scheduleAutoSend()
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
                     if (SHOW_PREVIEW) hidePreview()
-                    checkCountSend()
                     scheduleAutoSend()
                 }
             }
@@ -1005,6 +1011,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
                     mainHandler.removeCallbacks(repeat)
+                    scheduleAutoSend()
                 }
             }
             true
@@ -1029,9 +1036,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             if (currentWord.isEmpty()) clearSuggestions() else requestSuggestions()
         }
         val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
-        if (before.isEmpty() && shiftState == 0) {
-            shiftState = 1
-            refreshShift()
+        if (before.isEmpty()) {
+            pendingText = false          // text khali ho gaya, auto send ke liye kuch nahi bacha
+            if (shiftState == 0) {
+                shiftState = 1
+                refreshShift()
+            }
         }
     }
     private fun editorAction(): Int {
@@ -1047,41 +1057,68 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
     }
 
-    // 1) Accessibility chalu ho to app ka "Send" button dabata hai
-    // 2) Warna app ka action / SEND / Enter
+    // Send ka tareeka (har app / game ke liye):
+    // 1) Text box ka apna SEND action ho to seedha wahi (sabse tez, accessibility ki zaroorat nahi)
+    // 2) Warna accessibility se app ka "Send" button (zaroorat ho to chhoti chhoti der par dobara try)
+    // 3) Warna app ka action / Enter
     // delayMs: abhi type kiya hua akshar app tak pahunchne ka thoda time (Send button tab hi enable hota hai)
     private fun sendMessage(delayMs: Long = 30L) {
-        val svc = SendAccessibilityService.instance
         cancelAutoSend()
         pendingText = false
-        if (svc != null) {
-            // "Send" button ki khoj background me hoti hai, taake keyboard atke nahi.
-            // Button abhi dikha nahi (text app tak pahunch raha ho) to chhoti chhoti der par dobara try karta hai,
-            // isliye pehle hi click me send ho jata hai.
+        if (editorAction() == EditorInfo.IME_ACTION_SEND) {
+            sendByEditorAction()
             afterSend()
-            try {
-                sendExec.execute {
-                    if (delayMs > 0) {
-                        try { Thread.sleep(delayMs) } catch (e: Exception) {}
-                    }
-                    var ok = false
-                    var tries = 0
-                    while (!ok && tries < 6) {
-                        tries++
-                        ok = svc.clickSend(tries == 6)
-                        if (!ok && tries < 6) {
-                            try { Thread.sleep(40) } catch (e: Exception) {}
-                        }
-                    }
-                    if (!ok) mainHandler.post { sendByEditorAction() }
-                }
-            } catch (e: Exception) {
-                sendByEditorAction()
-            }
             return
         }
-        sendByEditorAction()
+        val svc = SendAccessibilityService.instance
+        if (svc == null) {
+            sendByEditorAction()
+            afterSend()
+            return
+        }
         afterSend()
+        // Akshar type karte hi send ho to button dikhne me der lag sakti hai, isliye zyada try.
+        // Send key dabane par button pehle se maujood hota hai, isliye kam try.
+        val maxTries = if (delayMs > 0) 6 else 2
+        try {
+            sendExec.execute {
+                if (delayMs > 0) {
+                    try { Thread.sleep(delayMs) } catch (e: Exception) {}
+                }
+                var ok = svc.clickSend(false)
+                var poor = false
+                if (!ok) {
+                    // Game jaisi screen me Send button accessibility ko dikhta hi nahi, wahan intezaar bekar hai
+                    poor = svc.isUiPoor()
+                    if (!poor) {
+                        var tries = 1
+                        while (!ok && tries < maxTries) {
+                            try { Thread.sleep(40) } catch (e: Exception) {}
+                            tries++
+                            ok = svc.clickSend(tries == maxTries)
+                        }
+                    }
+                }
+                // Button na mile to Enter, par normal app me text khali ho to nahi (warna khali new line ban jati)
+                if (!ok && (poor || fieldHasText())) {
+                    mainHandler.post { sendByEditorAction() }
+                }
+            }
+        } catch (e: Exception) {
+            sendByEditorAction()
+        }
+    }
+
+    // Text box me kuch likha hai? Padh na sake to "haan" maante hain
+    private fun fieldHasText(): Boolean {
+        return try {
+            val ic = currentInputConnection ?: return true
+            val b = ic.getTextBeforeCursor(1, 0)
+            val a = ic.getTextAfterCursor(1, 0)
+            !(b.isNullOrEmpty() && a.isNullOrEmpty())
+        } catch (e: Exception) {
+            true
+        }
     }
 
     private fun sendByEditorAction() {
