@@ -12,11 +12,6 @@ class SendAccessibilityService : AccessibilityService() {
         var instance: SendAccessibilityService? = null
     }
 
-    // Gesture pehle se bana kar rakha jata hai, taake har tap par dobara na banana pade
-    private var cachedX = -1f
-    private var cachedY = -1f
-    private var cachedGesture: GestureDescription? = null
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -76,16 +71,10 @@ class SendAccessibilityService : AccessibilityService() {
     // Fast tap: X, Y par (Yalla Ludo jaise games ke liye)
     // Agar tap kabhi miss ho to neeche 5 ko 20 kar dein
     fun tapAt(x: Float, y: Float): Boolean {
-        var g = cachedGesture
-        if (g == null || x != cachedX || y != cachedY) {
-            val path = Path().apply { moveTo(x, y) }
-            g = GestureDescription.Builder()
-                .addStroke(GestureDescription.StrokeDescription(path, 0, 5))
-                .build()
-            cachedGesture = g
-            cachedX = x
-            cachedY = y
-        }
-        return dispatchGesture(g, null, null)
+        val path = Path()
+        path.moveTo(x, y)
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 5L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGesture(gesture, null, null)
     }
 }
