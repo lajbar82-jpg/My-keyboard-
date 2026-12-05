@@ -128,6 +128,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var cAuto = false
     private var cLetterN = 0       // itne alphabets type hote hi auto send (0 = band)
     private var cDigitN = 0        // itne digits type hote hi auto send (0 = band)
+    @Volatile private var cSendHow = 0   // 0 = auto (seekhta hai), 1 = Send button dabana, 2 = Enter / action (sabse tez)
     private var letterCount = 0
     private var digitCount = 0
     private fun loadAppPrefs() {
@@ -135,6 +136,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         cLetterN = p.getInt(pkgKey("cnt_letters"), 0).coerceIn(0, 8)
         cDigitN = p.getInt(pkgKey("cnt_digits"), 0).coerceIn(0, 8)
         cAuto = p.getBoolean(pkgKey("auto_send"), false)
+        cSendHow = p.getInt(pkgKey("send_how"), 0).coerceIn(0, 2)
     }
 
     // ---- Auto send (ungli hatane ke baad X ms me khud send) ----
@@ -167,7 +169,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     @Volatile private var lastLocal: List<String> = emptyList()
     private val bg = java.util.concurrent.Executors.newSingleThreadExecutor()
     // Send ka alag thread (suggestions ke kaam se na takraye)
-    private val sendExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val sendExec = java.util.concurrent.Executors.newCachedThreadPool()
 
     private fun loadWords() {
         if (wordArr.isNotEmpty() || loadingWords) return
@@ -728,6 +730,32 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         countRow("Alphabets par auto send (1 se 8)", "cnt_letters", "alphabet")
         countRow("Numbers par auto send (1 se 8)", "cnt_digits", "digit")
 
+        // ---- Send method (is app ke liye): Auto / Enter / Button ----
+        box.addView(label("Send method (is app ke liye)"))
+        box.addView(makeRow { r ->
+            val sm = styledKey("Auto", 1f, true, 15f)
+            val updSm: () -> Unit = {
+                val h = prefs.getInt(pkgKey("send_how"), 0)
+                sm.text = when (h) {
+                    1 -> "Button (accessibility)"
+                    2 -> "Enter (sabse tez)"
+                    else -> "Auto (khud seekhta hai)"
+                }
+                sm.background = dr(if (h == 0) dSpecial else dBlue)
+                sm.setTextColor(if (h == 0) C_TEXT else Color.WHITE)
+            }
+            updSm()
+            posRefresh.add(updSm)
+            sm.setOnClickListener {
+                val h = prefs.getInt(pkgKey("send_how"), 0)
+                val n = when (h) { 0 -> 2; 2 -> 1; else -> 0 }
+                prefs.edit().putInt(pkgKey("send_how"), n).putInt(pkgKey("send_fail"), 0).apply()
+                loadAppPrefs()
+                posRefresh.forEach { it() }
+            }
+            r.addView(sm)
+        })
+
         // ---- Themes ----
         box.addView(label("Themes"))
         for (start in THEMES.indices step 4) {
@@ -1057,67 +1085,79 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
     }
 
-    // Send ka tareeka (har app / game ke liye):
-    // 1) Text box ka apna SEND action ho to seedha wahi (sabse tez, accessibility ki zaroorat nahi)
-    // 2) Warna accessibility se app ka "Send" button (zaroorat ho to chhoti chhoti der par dobara try)
-    // 3) Warna app ka action / Enter
-    // delayMs: abhi type kiya hua akshar app tak pahunchne ka thoda time (Send button tab hi enable hota hai)
-    private fun sendMessage(delayMs: Long = 30L) {
+    // Send ka tareeka (har app / game ke liye) - sabse tez raasta pehle:
+    // 1) Text box ka apna SEND action, ya "Enter" mode, ya accessibility band -> turant (0 ms, bina kuch padhe)
+    // 2) Warna accessibility se Send button; button na mile ya app atak jaye to thodi der baad Enter
+    // 3) Kaunsa tareeka chala wo is app ke liye yaad rakhta hai, agli baar seedha wahi (tez)
+    // delayMs: abhi type kiya hua akshar app tak pahunchne ka thoda time (Send key par 0)
+    private fun sendMessage(delayMs: Long = 25L) {
+        val explicit = delayMs == 0L
+        val hadText = pendingText
         cancelAutoSend()
         pendingText = false
-        if (editorAction() == EditorInfo.IME_ACTION_SEND) {
-            sendByEditorAction()
-            afterSend()
-            return
-        }
         val svc = SendAccessibilityService.instance
-        if (svc == null) {
+        val how = cSendHow
+        if (how == 2 || svc == null || editorAction() == EditorInfo.IME_ACTION_SEND) {
             sendByEditorAction()
             afterSend()
             return
         }
         afterSend()
-        // Akshar type karte hi send ho to button dikhne me der lag sakti hai, isliye zyada try.
-        // Send key dabane par button pehle se maujood hota hai, isliye kam try.
-        val maxTries = if (delayMs > 0) 6 else 2
+        val pkg = currentInputEditorInfo?.packageName ?: ""
+        val fallbackDone = java.util.concurrent.atomic.AtomicBoolean(false)
+        // Khali text par Enter nahi bhejte (warna nayi line ban jati), par Send key dabane par hamesha
+        val mayEnter = explicit || hadText
+        val fallback = Runnable {
+            if (mayEnter && fallbackDone.compareAndSet(false, true)) sendByEditorAction()
+        }
+        // App atak jaye to itne ms baad Enter (jis app me button chal chuka, wahan zyada intezaar)
+        val budget = if (how == 1) 1500L else if (explicit) 250L else 350L
+        mainHandler.postDelayed(fallback, budget)
+        val maxTries = if (delayMs > 0) 6 else 3
         try {
             sendExec.execute {
                 if (delayMs > 0) {
                     try { Thread.sleep(delayMs) } catch (e: Exception) {}
                 }
-                var ok = svc.clickSend(false)
-                var poor = false
-                if (!ok) {
-                    // Game jaisi screen me Send button accessibility ko dikhta hi nahi, wahan intezaar bekar hai
-                    poor = svc.isUiPoor()
-                    if (!poor) {
-                        var tries = 1
-                        while (!ok && tries < maxTries) {
-                            try { Thread.sleep(40) } catch (e: Exception) {}
-                            tries++
-                            ok = svc.clickSend(tries == maxTries)
-                        }
+                var ok = false
+                var tries = 0
+                while (!ok && tries < maxTries) {
+                    tries++
+                    ok = svc.clickSend(tries == maxTries)
+                    if (!ok && tries < maxTries) {
+                        try { Thread.sleep(40) } catch (e: Exception) {}
                     }
                 }
-                // Button na mile to Enter, par normal app me text khali ho to nahi (warna khali new line ban jati)
-                if (!ok && (poor || fieldHasText())) {
-                    mainHandler.post { sendByEditorAction() }
-                }
+                mainHandler.removeCallbacks(fallback)
+                learnSend(pkg, ok)
+                if (!ok) mainHandler.post(fallback)
             }
         } catch (e: Exception) {
-            sendByEditorAction()
+            mainHandler.removeCallbacks(fallback)
+            mainHandler.post(fallback)
         }
     }
 
-    // Text box me kuch likha hai? Padh na sake to "haan" maante hain
-    private fun fieldHasText(): Boolean {
-        return try {
-            val ic = currentInputConnection ?: return true
-            val b = ic.getTextBeforeCursor(1, 0)
-            val a = ic.getTextAfterCursor(1, 0)
-            !(b.isNullOrEmpty() && a.isNullOrEmpty())
-        } catch (e: Exception) {
-            true
+    // Is app me kaunsa tareeka chala, yaad rakhta hai (agli baar seedha tez tareeke se)
+    private fun learnSend(pkg: String, accOk: Boolean) {
+        try {
+            val p = sp()
+            val howKey = "send_how_$pkg"
+            val failKey = "send_fail_$pkg"
+            if (p.getInt(howKey, 0) != 0) return      // user ne khud chuna ya pehle seekh chuka
+            val e = p.edit()
+            if (accOk) {
+                e.putInt(howKey, 1).putInt(failKey, 0)
+            } else {
+                val f = p.getInt(failKey, 0) + 1
+                e.putInt(failKey, f)
+                if (f >= 2) e.putInt(howKey, 2)       // 2 baar button nahi mila to is app me seedha Enter
+            }
+            e.apply()
+            if ((currentInputEditorInfo?.packageName ?: "") == pkg) {
+                cSendHow = p.getInt(howKey, 0)
+            }
+        } catch (ex: Exception) {
         }
     }
 
