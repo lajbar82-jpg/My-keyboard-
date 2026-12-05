@@ -94,7 +94,7 @@ class SendAccessibilityService : AccessibilityService() {
         return false
     }
 
-    // ---------------- Games ke liye: X/Y par seedha tap (5 ms) ----------------
+    // ---------------- Games ke liye: X/Y par seedha tap (40 ms, games ke liye) ----------------
     fun tapAt(x: Float, y: Float): Boolean {
         if (x <= 0f || y <= 0f) return false
         val cached = cachedGesture
@@ -105,7 +105,7 @@ class SendAccessibilityService : AccessibilityService() {
             val path = Path()
             path.moveTo(x, y)
             val built = GestureDescription.Builder()
-                .addStroke(GestureDescription.StrokeDescription(path, 0L, 5L))
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, 40L))
                 .build()
             cachedGesture = built
             cachedX = x
