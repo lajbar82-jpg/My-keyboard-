@@ -30,6 +30,7 @@ class SendAccessibilityService : AccessibilityService() {
     // Same X/Y par bar-bar tap ho to gesture dobara nahi banta (tez)
     private var cachedX = -1f
     private var cachedY = -1f
+    private var cachedDur = -1L
     private var cachedGesture: GestureDescription? = null
 
     private var captureView: FrameLayout? = null
@@ -94,25 +95,26 @@ class SendAccessibilityService : AccessibilityService() {
         return false
     }
 
-    // ---------------- Games ke liye: X/Y par seedha tap (40 ms, games ke liye) ----------------
-    fun tapAt(x: Float, y: Float, debug: Boolean = false): Boolean {
+    // ---------------- Games ke liye: X/Y par seedha tap (time keyboard settings me "Tap time" se) ----------------
+    fun tapAt(x: Float, y: Float, debug: Boolean = false, durationMs: Long = 50L): Boolean {
         if (x <= 0f || y <= 0f) {
             if (debug) toast("Send spot set nahi hai")
             return false
         }
         val cached = cachedGesture
         val gesture: GestureDescription
-        if (cached != null && cachedX == x && cachedY == y) {
+        if (cached != null && cachedX == x && cachedY == y && cachedDur == durationMs) {
             gesture = cached
         } else {
             val path = Path()
             path.moveTo(x, y)
             val built = GestureDescription.Builder()
-                .addStroke(GestureDescription.StrokeDescription(path, 0L, 40L))
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(1L, 500L)))
                 .build()
             cachedGesture = built
             cachedX = x
             cachedY = y
+            cachedDur = durationMs
             gesture = built
         }
         return doTap(gesture, 1, debug)
