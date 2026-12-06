@@ -516,10 +516,66 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         build()
         return root
     }
+
+    // ---- Lock: unlock hone tak keyboard type nahi karta (apni app me code daalne ke liye keyboard chalta hai) ----
+    private var builtLocked = false
+
+    private fun isLocked(): Boolean =
+        !LicenseLock.isUnlocked(this) && currentInputEditorInfo?.packageName != packageName
+
+    private fun buildLockedView(): LinearLayout {
+        val rowH = dp(KEY_H + 2 * V_MARGIN)
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.gravity = Gravity.CENTER
+        box.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 4 * rowH + dp(STRIP_H)
+        )
+        val msg = TextView(this)
+        msg.text = "Keyboard locked 🔒\n6r Keyboard app kholkar code daalein"
+        msg.textSize = 17f
+        msg.setTextColor(C_TEXT)
+        msg.gravity = Gravity.CENTER
+        msg.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        box.addView(msg)
+        fun btn(label: String, blue: Boolean, action: () -> Unit) {
+            val b = styledKey(label, 1f, true, 16f)
+            if (blue) {
+                b.background = dr(dBlue)
+                b.setTextColor(Color.WHITE)
+            }
+            b.layoutParams = LinearLayout.LayoutParams(dp(220), rowH)
+            b.setOnClickListener { action() }
+            box.addView(b)
+        }
+        btn("App kholein", true) {
+            try {
+                val i = android.content.Intent(this, MainActivity::class.java)
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+            } catch (e: Exception) {
+            }
+        }
+        btn("Dusra keyboard", false) { switchNextKeyboard() }
+        return box
+    }
+
     private fun build() {
         hidePreview()
         applyRootBg(true)
         root.removeAllViews()
+        if (isLocked()) {
+            builtLocked = true
+            lettersView = null
+            numbersView = null
+            emojiView = null
+            settingsView = null
+            root.addView(buildLockedView())
+            return
+        }
+        builtLocked = false
         sugViews.clear()
         posRefresh.clear()
         letterKeys.clear()
@@ -543,6 +599,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         loadAppPrefs()
+        // Lock ki halat badli (unlock hua ya block hua) to keyboard naye sire se banta hai
+        if (::root.isInitialized && isLocked() != builtLocked) build()
         // App ke icon wale screen me theme / height / number row badla ho to keyboard naye sire se banta hai
         if (::root.isInitialized && lettersView != null) {
             val pp = sp()
