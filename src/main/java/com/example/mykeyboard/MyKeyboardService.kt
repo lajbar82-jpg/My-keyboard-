@@ -201,6 +201,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     // true = auto send aur spot ka delay hamesha 0 ms (sabse tez). Sliders tab ignore hote hain.
     private val FORCE_FAST = true
 
+    // true = alphabet dabate hi usi pal send (accessibility se button dhoondne ka wait nahi).
+    // Text commit aur send ek hi InputConnection se jate hain, isliye send hamesha text ke baad hi chalta hai.
+    // Agar kisi app me Enter se nayi line ban jaye to us app ke liye false karein.
+    private val DIRECT_SEND = true
+
     // ---- Theme colors ----
     private var curTheme = 0
     private var C_BG = Color.parseColor("#2A2A2C")
@@ -1417,7 +1422,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             if (s[0].isLetter()) letterCount++
             else if (s[0].isDigit()) digitCount++
         }
-        if (s.length == 1 && (s[0].isLetter() || s[0] == '\'')) {
+        if (autoSendOn() && FORCE_FAST) {
+            currentWord = ""
+        } else if (s.length == 1 && (s[0].isLetter() || s[0] == '\'')) {
             currentWord += s
             requestSuggestions()
         } else {
@@ -1549,7 +1556,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             if (delayMs <= 0L) spotStep() else mainHandler.postDelayed(spotPoll, delayMs)
         }
         val ic = currentInputConnection
-        if (explicit || ic == null) { go.run(); return }
+        if (explicit || ic == null || FORCE_FAST) { go.run(); return }
         // Akshar app tak pahunch gaya ye pakka karne ka sawal alag thread par, jawab aate hi sab se aage tap
         try {
             sendExec.execute {
@@ -1634,7 +1641,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         pendingText = false
         val svc = SendAccessibilityService.instance
         val how = cSendHow
-        if (how == 2 || svc == null || editorAction() == EditorInfo.IME_ACTION_SEND) {
+        if (DIRECT_SEND || how == 2 || svc == null || editorAction() == EditorInfo.IME_ACTION_SEND) {
             sendByEditorAction()
             afterSend()
             return
@@ -1654,14 +1661,14 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         try {
             sendExec.execute {
                 // Flush ab main thread ko block nahi karta
-                if (!explicit) flushToApp()
+                if (!explicit && !FORCE_FAST) flushToApp()
                 var ok = false
                 var tries = 0
                 while (!ok && tries < maxTries) {
                     tries++
                     ok = svc.clickSend(tries == maxTries)
                     if (!ok && tries < maxTries) {
-                        try { Thread.sleep(12) } catch (e: Exception) {}
+                        try { Thread.sleep(3) } catch (e: Exception) {}
                     }
                 }
                 mainHandler.removeCallbacks(fallback)
