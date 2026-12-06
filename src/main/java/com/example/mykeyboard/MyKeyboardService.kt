@@ -386,10 +386,17 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         hidePreview()
-        pendingText = false
-        mainHandler.removeCallbacksAndMessages(null)
+        // Sirf asli band hone par timer/pending saaf. Send ke baad app sirf input "restart" kare
+        // to pending auto send ko mat mitao (yahi baar baar miss hone ki wajah thi)
+        if (finishingInput) {
+            pendingText = false
+            mainHandler.removeCallbacksAndMessages(null)
+        }
         // Keyboard band hote hi spot lock (drag band), taake tap seedha neeche pahunche
-        SendAccessibilityService.instance?.setSpotEditable(false)
+        SendAccessibilityService.instance?.let {
+            it.setSpotEditable(false)
+            if (spotOn) hideSpotIcon(it)
+        }
         super.onFinishInputView(finishingInput)
     }
     override fun onDestroy() {
@@ -424,6 +431,18 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val svc = SendAccessibilityService.instance ?: return
         svc.setSpotVisible(spotOn)
         svc.setSpotEditable(spotOn && page == 3)
+        // Settings band (page 3 nahi) to icon nazar nahi aata, par apni jagah par rehta hai aur tap wahin lagta hai
+        if (spotOn && page != 3) hideSpotIcon(svc)
+    }
+
+    // Icon ko poori tarah transparent karta hai (view hataya nahi jata, isliye tap ki jagah wahi rehti hai)
+    private fun hideSpotIcon(svc: SendAccessibilityService) {
+        try {
+            val f = svc.javaClass.getDeclaredField("spotView")
+            f.isAccessible = true
+            (f.get(svc) as? View)?.alpha = 0f
+        } catch (e: Throwable) {
+        }
     }
 
     private fun refreshShift() {
@@ -1266,6 +1285,21 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         try { currentInputConnection?.getTextBeforeCursor(1, 0) } catch (e: Exception) {}
     }
 
+    // Spot par tap. Android naya tap lagte hi purana chalta hua tap cancel kar deta hai (yahi "miss" ki wajah thi).
+    // Isliye do taps ke beech kam se kam SPOT_GAP ms ka farq rakhte hain, taake har tap poora ho
+    private var lastTapAt = 0L
+    private val SPOT_GAP = 70L
+    private fun spotTap(delayMs: Long): Boolean {
+        val s = SendAccessibilityService.instance ?: return false
+        if (!s.hasSpot()) return false
+        val now = SystemClock.uptimeMillis()
+        var at = now + delayMs
+        val earliest = lastTapAt + SPOT_GAP
+        if (at < earliest) at = earliest
+        lastTapAt = at
+        return s.tapSpot(at - now)
+    }
+
     private fun sendMessage(delayMs: Long = 25L) {
         val explicit = delayMs == 0L
         // Sirf 1 akshar/digit type hua ho to app ka Send button abhi dikha hi nahi hota (text khali tha),
@@ -1277,7 +1311,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             if (s != null && s.hasSpot()) {
                 cancelAutoSend()
                 if (!explicit) flushToApp()
-                if (s.tapSpot(spotMs.toLong())) {
+                if (spotTap(spotMs.toLong())) {
                     pendingText = false
                     afterSend()
                     return
