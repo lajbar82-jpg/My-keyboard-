@@ -161,6 +161,31 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     // ---- Auto Click Spot (gol icon): sab apps ke liye ek hi jagah ----
     private var spotOn = false
     private var spotMs = 0         // 0 se 300 ms: send trigger ke kitni der baad spot par tap hoga
+    private var spotRetryOn = true // tap ke baad text khali na ho to dobara tap
+
+    // Tap ka nigraan: Android me asli touch aate hi chalta hua (injected) tap cancel ho jata hai.
+    // Isliye tap tab lagate hain jab ungli keyboard par na ho, aur baad me check karte hain ke send hua ya nahi
+    @Volatile private var typeSeq = 0          // har type/delete par badhta hai
+    @Volatile private var fingersDown = 0
+    @Volatile private var lastTouchAt = 0L
+    private var spotJobActive = false
+    private var spotJobStamp = 0L
+    private var spotWant = false
+    @Volatile private var spotImmediate = false   // Send key dabane par: ungli ka wait kiye bina turant tap
+    private var spotWaitSince = 0L
+    private var spotAttempt = 0
+    private val SPOT_QUIET = 25L        // ungli hatane ke itne ms baad tap
+    private val SPOT_MAXWAIT = 500L     // itna ruk kar bhi shanti na mile to tap laga dete hain
+    private val SPOT_VERIFY = 180L      // tap ke itne ms baad check: text khali hua ya nahi
+
+    private fun trackTouch(ev: MotionEvent) {
+        fingersDown = when (ev.actionMasked) {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 0
+            MotionEvent.ACTION_POINTER_UP -> ev.pointerCount - 1
+            else -> ev.pointerCount
+        }
+        lastTouchAt = SystemClock.uptimeMillis()
+    }
 
     private fun loadAppPrefs() {
         val p = sp()
@@ -170,6 +195,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         cSendHow = p.getInt(pkgKey("send_how"), 0).coerceIn(0, 2)
         spotOn = p.getBoolean("spot_on", false)
         spotMs = p.getInt("spot_ms", 0).coerceIn(0, 300)
+        spotRetryOn = p.getBoolean("spot_retry", true)
     }
 
     // ---- Auto send (ungli hatane ke baad X ms me khud send) ----
@@ -321,7 +347,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         autoSendMs = prefs.getInt("auto_send_ms", 200).coerceIn(0, 300)
         applyTheme(prefs.getInt("theme", 0))
         loadAppPrefs()
-        root = LinearLayout(this)
+        root = object : LinearLayout(this@MyKeyboardService) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                trackTouch(ev)
+                return super.dispatchTouchEvent(ev)
+            }
+        }
         root.orientation = LinearLayout.VERTICAL
         applyRootBg(true)
         root.isMotionEventSplittingEnabled = true
@@ -390,6 +421,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         // to pending auto send ko mat mitao (yahi baar baar miss hone ki wajah thi)
         if (finishingInput) {
             pendingText = false
+            spotWant = false
+            spotImmediate = false
+            spotJobActive = false
             mainHandler.removeCallbacksAndMessages(null)
         }
         // Keyboard band hote hi spot lock (drag band), taake tap seedha neeche pahunche
@@ -544,6 +578,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         if (byLetters || byDigits) sendMessage()
     }
     private fun pick(w: String) {
+        typeSeq++
         val ic = currentInputConnection ?: return
         ic.deleteSurroundingText(currentWord.length, 0)
         ic.commitText("$w ", 1)
@@ -622,11 +657,14 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val t = styledKey("send", weight, true, 16f)
         t.background = dr(dBlue)
         t.setTextColor(Color.WHITE)
+        var lastDown = 0L
         t.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                    if (!v.isPressed) {          // ek touch par sirf ek hi baar send
-                        v.isPressed = true
+                    v.isPressed = true
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastDown > 40) {   // ek touch par ek hi baar (kabhi atakta nahi)
+                        lastDown = now
                         sendMessage(0L)
                     }
                 }
@@ -815,6 +853,25 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         spotHint2.gravity = Gravity.CENTER
         spotHint2.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28))
         box.addView(spotHint2)
+
+        // ---- Miss hone par dobara tap ----
+        box.addView(label("Miss par dobara tap"))
+        box.addView(makeRow { r ->
+            val toggle = styledKey("ON", 1f, true, 18f)
+            val upd: () -> Unit = {
+                toggle.text = if (spotRetryOn) "ON" else "OFF"
+                toggle.background = dr(if (spotRetryOn) dBlue else dSpecial)
+                toggle.setTextColor(if (spotRetryOn) Color.WHITE else C_TEXT)
+            }
+            upd()
+            posRefresh.add(upd)
+            toggle.setOnClickListener {
+                spotRetryOn = !spotRetryOn
+                prefs.edit().putBoolean("spot_retry", spotRetryOn).apply()
+                upd()
+            }
+            r.addView(toggle)
+        })
 
         // ---- Auto send ON/OFF ----
         box.addView(label("Auto send (is app ke liye)"))
@@ -1163,6 +1220,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
     }
     private fun type(s: String) {
+        typeSeq++
         currentInputConnection?.commitText(s, 1)
         pendingText = true
         if (s.length == 1) {
@@ -1182,6 +1240,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val now = SystemClock.uptimeMillis()
         val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
         if (now - lastSpaceTime < 400 && before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit()) {
+            typeSeq++
             ic.deleteSurroundingText(1, 0)
             ic.commitText(". ", 1)
             pendingText = true
@@ -1235,6 +1294,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         return t
     }
     private fun deleteChars(n: Int) {
+        typeSeq++
         val ic = currentInputConnection ?: return
         val sel = ic.getSelectedText(0)
         if (!sel.isNullOrEmpty()) {
@@ -1285,19 +1345,90 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         try { currentInputConnection?.getTextBeforeCursor(1, 0) } catch (e: Exception) {}
     }
 
-    // Spot par tap. Android naya tap lagte hi purana chalta hua tap cancel kar deta hai (yahi "miss" ki wajah thi).
-    // Isliye do taps ke beech kam se kam SPOT_GAP ms ka farq rakhte hain, taake har tap poora ho
-    private var lastTapAt = 0L
-    private val SPOT_GAP = 70L
-    private fun spotTap(delayMs: Long): Boolean {
-        val s = SendAccessibilityService.instance ?: return false
-        if (!s.hasSpot()) return false
+    // ---- Spot send: tap tab lagta hai jab ungli keyboard par na ho; phir check, aur zarurat par dobara ----
+    // Send key (explicit) par: pehla tap turant (ungli ka wait nahi). Retry me pehle jaisa wait.
+    private fun startSpotSend(delayMs: Long, explicit: Boolean) {
         val now = SystemClock.uptimeMillis()
-        var at = now + delayMs
-        val earliest = lastTapAt + SPOT_GAP
-        if (at < earliest) at = earliest
-        lastTapAt = at
-        return s.tapSpot(at - now)
+        spotWant = true
+        if (explicit) spotImmediate = true
+        spotWaitSince = now
+        if (spotJobActive && now - spotJobStamp < 3000L) return   // chal rahe kaam ko hi nayi request mil jati hai
+        spotJobActive = true
+        spotJobStamp = now
+        spotAttempt = 0
+        val go = Runnable { mainHandler.postDelayed({ spotStep() }, delayMs) }
+        val ic = currentInputConnection
+        if (explicit || ic == null) { go.run(); return }
+        // Akshar app tak pahunch gaya, ye pakka karne ke liye (main thread roke bina) ek sawal
+        try {
+            sendExec.execute {
+                try { ic.getTextBeforeCursor(1, 0) } catch (e: Exception) {}
+                mainHandler.post(go)
+            }
+        } catch (e: Exception) {
+            go.run()
+        }
+    }
+
+    private fun spotStep() {
+        val s = SendAccessibilityService.instance
+        if (!spotWant || s == null || !s.hasSpot()) {
+            spotWant = false
+            spotImmediate = false
+            spotJobActive = false
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        spotJobStamp = now
+        val busy = !spotImmediate && (fingersDown > 0 || now - lastTouchAt < SPOT_QUIET)
+        if (busy && now - spotWaitSince < SPOT_MAXWAIT) {
+            mainHandler.postDelayed({ spotStep() }, 6)
+            return
+        }
+        spotImmediate = false
+        spotWant = false
+        val seq = typeSeq
+        s.tapSpot(0L)
+        if (!spotRetryOn) {
+            finishSpot()
+            return
+        }
+        val ic = currentInputConnection
+        mainHandler.postDelayed({ verifySpot(ic, seq) }, SPOT_VERIFY)
+    }
+
+    // Send ke baad app ka text khali ho jata hai. Khali na ho (aur user ne naya kuch type na kiya ho) to tap miss hua tha
+    private fun verifySpot(ic: InputConnection?, seq: Int) {
+        if (ic == null || typeSeq != seq) { finishSpot(); return }
+        try {
+            sendExec.execute {
+                val left = try { ic.getTextBeforeCursor(1, 0) } catch (e: Exception) { null }
+                val right = try { ic.getTextAfterCursor(1, 0) } catch (e: Exception) { null }
+                val notEmpty = (left?.isNotEmpty() == true) || (right?.isNotEmpty() == true)
+                mainHandler.post {
+                    if (notEmpty && typeSeq == seq && spotAttempt < 3) {
+                        spotAttempt++
+                        spotWant = true
+                        spotWaitSince = SystemClock.uptimeMillis()
+                        spotStep()
+                    } else {
+                        finishSpot()
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            finishSpot()
+        }
+    }
+
+    private fun finishSpot() {
+        spotAttempt = 0
+        if (spotWant) {
+            spotWaitSince = SystemClock.uptimeMillis()
+            mainHandler.post { spotStep() }
+        } else {
+            spotJobActive = false
+        }
     }
 
     private fun sendMessage(delayMs: Long = 25L) {
@@ -1310,12 +1441,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             val s = SendAccessibilityService.instance
             if (s != null && s.hasSpot()) {
                 cancelAutoSend()
-                if (!explicit) flushToApp()
-                if (spotTap(spotMs.toLong())) {
-                    pendingText = false
-                    afterSend()
-                    return
-                }
+                // Send key par spot delay nahi, turant tap. Auto send par spot delay pehle jaisa.
+                startSpotSend(if (explicit) 0L else spotMs.toLong(), explicit)
+                pendingText = false
+                afterSend()
+                return
             }
         }
 
