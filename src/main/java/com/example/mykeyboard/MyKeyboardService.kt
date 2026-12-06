@@ -198,6 +198,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private val STRIP_H = 46    // suggestions strip height (dp)
     private val SHOW_PREVIEW = false
 
+    // true = auto send aur spot ka delay hamesha 0 ms (sabse tez). Sliders tab ignore hote hain.
+    private val FORCE_FAST = true
+
     // ---- Theme colors ----
     private var curTheme = 0
     private var C_BG = Color.parseColor("#2A2A2C")
@@ -257,8 +260,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var spotOn = false
     private var spotMs = 0         // 0 se 300 ms: send trigger ke kitni der baad spot par tap hoga
 
-    // Tap ka nigraan: Android me asli touch aate hi chalta hua (injected) tap cancel ho jata hai.
-    // Isliye tap tab lagate hain jab ungli keyboard par na ho, aur baad me check karte hain ke send hua ya nahi
     @Volatile private var typeSeq = 0          // har type/delete par badhta hai
     @Volatile private var fingersDown = 0
     @Volatile private var lastTouchAt = 0L
@@ -285,10 +286,10 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         cAuto = p.getBoolean(pkgKey("auto_send"), false)
         cSendHow = p.getInt(pkgKey("send_how"), 0).coerceIn(0, 2)
         spotOn = p.getBoolean("spot_on", false)
-        spotMs = p.getInt("spot_ms2", 0).coerceIn(0, 300)
+        spotMs = if (FORCE_FAST) 0 else p.getInt("spot_ms2", 0).coerceIn(0, 300)
     }
 
-    // ---- Auto send (ungli hatane ke baad X ms me khud send) ----
+    // ---- Auto send (type hote hi / X ms me khud send) ----
     private var autoSendMs = 0            // 0 se 300 ms (0 = turant)
     private var pendingText = false
     private fun autoSendOn(): Boolean = cAuto
@@ -298,10 +299,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private fun cancelAutoSend() {
         mainHandler.removeCallbacks(autoSendRunnable)
     }
+    // Delay 0 ho to handler ka ek chakkar bhi nahi, seedha usi waqt send
     private fun scheduleAutoSend() {
         mainHandler.removeCallbacks(autoSendRunnable)
         if (pendingText && autoSendOn()) {
-            mainHandler.postDelayed(autoSendRunnable, autoSendMs.toLong())
+            if (autoSendMs <= 0) autoSendRunnable.run()
+            else mainHandler.postDelayed(autoSendRunnable, autoSendMs.toLong())
         }
     }
 
@@ -325,10 +328,10 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         loadingWords = true
         Thread {
             try {
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
-                Thread.sleep(250)    // keyboard khulte hi dictionary jaldi load hoti hai
+                // Dictionary background me, send/touch ko kabhi na rokay
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                Thread.sleep(250)
                 val list = ArrayList<String>(450000)
-                // English + Hindi (Roman) dono dictionary load hoti hain
                 for (file in listOf("words.txt", "hinglish.txt")) {
                     try {
                         assets.open(file).bufferedReader().useLines { seq ->
@@ -434,7 +437,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     override fun onCreateInputView(): View {
         val prefs = sp()
         KEY_H = prefs.getInt("key_h", 52)
-        autoSendMs = prefs.getInt("auto_send_ms2", 0).coerceIn(0, 300)
+        autoSendMs = if (FORCE_FAST) 0 else prefs.getInt("auto_send_ms2", 0).coerceIn(0, 300)
         applyTheme(prefs.getInt("theme", 0))
         loadAppPrefs()
         root = object : LinearLayout(this@MyKeyboardService) {
@@ -510,7 +513,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     override fun onFinishInputView(finishingInput: Boolean) {
         hidePreview()
         // Sirf asli band hone par timer/pending saaf. Send ke baad app sirf input "restart" kare
-        // to pending auto send ko mat mitao (yahi baar baar miss hone ki wajah thi)
+        // to pending auto send ko mat mitao
         if (finishingInput) {
             pendingText = false
             spotWant = false
@@ -652,14 +655,15 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
     }
 
-    // Dictionary ki binary search bahut tez hai, isliye seedha usi waqt (bina thread/delay ke) suggestions aate hain
+    // Dictionary ki binary search bahut tez hai, isliye seedha usi waqt suggestions aate hain
     private fun requestSuggestions() {
         val word = currentWord
         val res = localSuggest(word)
         lastLocalWord = word
         lastLocal = res
         updateSuggestions(buildSugList(word, res, emptyList()))
-        // Spell checker (galat spelling ki correction) thodi der baad jodta hai
+        // Auto send ON ho to spell checker ka extra kaam nahi (send ko jaldi chalne do)
+        if (autoSendOn()) return
         mainHandler.removeCallbacks(suggestRunnable)
         mainHandler.postDelayed(suggestRunnable, 80)
     }
@@ -759,7 +763,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                     v.isPressed = true
                     val now = SystemClock.uptimeMillis()
-                    if (now - lastDown > 40) {   // ek touch par ek hi baar (kabhi atakta nahi)
+                    if (now - lastDown > 40) {   // ek touch par ek hi baar
                         lastDown = now
                         sendMessage(0L)
                     }
@@ -932,12 +936,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         spotSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                spotMs = progress * 10
+                spotMs = if (FORCE_FAST) 0 else progress * 10
                 spotText.text = "Spot delay: $spotMs ms"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {
-                sp().edit().putInt("spot_ms2", spotMs).apply()
+                sp().edit().putInt("spot_ms2", progress10(sb)).apply()
             }
         })
         box.addView(spotSeek)
@@ -994,18 +998,18 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                autoSendMs = progress * 10
+                autoSendMs = if (FORCE_FAST) 0 else progress * 10
                 msText.text = "Speed: $autoSendMs ms"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {
-                sp().edit().putInt("auto_send_ms2", autoSendMs).apply()
+                sp().edit().putInt("auto_send_ms2", progress10(sb)).apply()
             }
         })
         box.addView(seek)
 
         val hint = TextView(this)
-        hint.text = "0 ms = sab se tez          300 ms = dheema"
+        hint.text = if (FORCE_FAST) "Fast mode ON: hamesha 0 ms (sab se tez)" else "0 ms = sab se tez          300 ms = dheema"
         hint.textSize = 12f
         hint.setTextColor(C_TEXT)
         hint.gravity = Gravity.CENTER
@@ -1108,6 +1112,10 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         })
         return outer
     }
+
+    // Slider ki asli (user ne chuni hui) value, FORCE_FAST me bhi save hoti hai taake baad me band karne par wapas mile
+    private fun progress10(sb: SeekBar?): Int = ((sb?.progress ?: 0) * 10).coerceIn(0, 300)
+
     // ---- Emoji page: Recent + categories ----
     private fun loadRecents(): List<String> =
         (sp().getString("emoji_recent", "") ?: "").split(" ").filter { it.isNotEmpty() }
@@ -1324,7 +1332,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.setOnClickListener { action() }
         return t
     }
-    // Key dabate hi type hota hai. Ginti poori ho to turant send. Ungli hatate hi auto send ka timer shuru hota hai.
+    // Key dabate hi type hota hai. Ginti poori ho to turant send. Auto send press par hi shuru.
     private fun charKey(label: String, weight: Float = 1f, onTyped: () -> Unit = {}): TextView {
         val t = styledKey(label, weight, false, 30f)
         t.setOnTouchListener { v, e ->
@@ -1339,7 +1347,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                         type(txt)
                         onTyped()
                         checkCountSend()
-                        scheduleAutoSend()      // timer press par hi shuru, ungli hatane ka intezaar nahi
+                        scheduleAutoSend()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -1517,13 +1525,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
 
     // Send ka tareeka. Send key, auto send aur alphabet/digit count send, teeno yahin se guzarte hain.
-    // 0) Auto Click Spot ON ho to: gol icon ki jagah par seedha tap (spot delay ke baad)
+    // 0) Auto Click Spot ON ho to: gol icon ki jagah par seedha tap
     // 1) Warna: text box ka apna SEND action ya accessibility band -> turant
-    // 2) Warna accessibility se Send button; na mile to thodi der baad Enter
+    // 2) Warna accessibility se Send button; na mile to jaldi Enter
     // 3) Kaunsa tareeka chala wo is app ke liye yaad rakhta hai
-    // delayMs: abhi type kiya hua akshar app tak pahunchne ka thoda time (Send key par 0)
-    // App ko bhej chuke akshar ke baad ek chhota sa sawal poochta hai. Jawab aate hi pakka ho jata hai
-    // ke akshar app me type ho chuka, to uske foran baad send (bina kisi fixed delay ke)
+
+    // Ek chhota sawal app se: jawab aate hi pakka ho jata hai ke akshar app me pahunch chuka (background thread par chalta hai)
     private fun flushToApp() {
         try { currentInputConnection?.getTextBeforeCursor(1, 0) } catch (e: Exception) {}
     }
@@ -1539,15 +1546,15 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         spotJobStamp = now
         val go = Runnable {
             mainHandler.removeCallbacks(spotPoll)
-            mainHandler.postDelayed(spotPoll, delayMs)
+            if (delayMs <= 0L) spotStep() else mainHandler.postDelayed(spotPoll, delayMs)
         }
         val ic = currentInputConnection
         if (explicit || ic == null) { go.run(); return }
-        // Akshar app tak pahunch gaya, ye pakka karne ke liye (main thread roke bina) ek sawal
+        // Akshar app tak pahunch gaya ye pakka karne ka sawal alag thread par, jawab aate hi sab se aage tap
         try {
             sendExec.execute {
                 try { ic.getTextBeforeCursor(1, 0) } catch (e: Exception) {}
-                mainHandler.post(go)
+                mainHandler.postAtFrontOfQueue(go)
             }
         } catch (e: Exception) {
             go.run()
@@ -1562,9 +1569,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             spotJobActive = false
             return
         }
-        val now = SystemClock.uptimeMillis()
-        spotJobStamp = now
-        // Ungli rakhi ho ya hati ho, koi intezaar nahi: touch hote hi turant tap
+        spotJobStamp = SystemClock.uptimeMillis()
+        // Ungli rakhi ho ya hati ho, koi intezaar nahi: turant tap
         spotWant = false
         spotExplicit = false
         val seq = typeSeq
@@ -1585,7 +1591,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                         val right = try { ic.getTextAfterCursor(1, 0) } catch (e: Exception) { null }
                         val notEmpty = (left?.isNotEmpty() == true) || (right?.isNotEmpty() == true)
                         if (notEmpty) {
-                            mainHandler.post {
+                            mainHandler.postAtFrontOfQueue {
                                 val s2 = SendAccessibilityService.instance
                                 if (typeSeq == seq && s2 != null && s2.hasSpot()) s2.tapSpot(0L)
                             }
@@ -1594,13 +1600,13 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 } catch (e: Exception) {
                 }
             }
-        }, 220L)
+        }, 120L)
     }
 
     private fun finishSpot() {
         if (spotWant) {
             spotWaitSince = SystemClock.uptimeMillis()
-            mainHandler.post { spotStep() }
+            mainHandler.postAtFrontOfQueue { spotStep() }
         } else {
             spotJobActive = false
         }
@@ -1608,15 +1614,15 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     private fun sendMessage(delayMs: Long = 25L) {
         val explicit = delayMs == 0L
-        // Sirf 1 akshar/digit type hua ho to app ka Send button abhi dikha hi nahi hota (text khali tha),
-        // isliye aise me thoda zyada intezaar aur zyada koshish karte hain
+        // Sirf 1 akshar/digit type hua ho to app ka Send button abhi dikha hi nahi hota,
+        // isliye aise me thoda zyada koshish karte hain
         val tiny = !explicit && (letterCount + digitCount) <= 1
         // ---- Auto Click Spot ----
         if (spotOn) {
             val s = SendAccessibilityService.instance
             if (s != null && s.hasSpot()) {
                 cancelAutoSend()
-                startSpotSend(spotMs.toLong(), explicit)
+                startSpotSend(if (FORCE_FAST) 0L else spotMs.toLong(), explicit)
                 pendingText = false
                 afterSend()
                 return
@@ -1633,7 +1639,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             afterSend()
             return
         }
-        if (!explicit) flushToApp()
         afterSend()
         val pkg = currentInputEditorInfo?.packageName ?: ""
         val fallbackDone = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1643,31 +1648,29 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             if (mayEnter && fallbackDone.compareAndSet(false, true)) sendByEditorAction()
         }
         // App atak jaye to itne ms baad Enter (jis app me button chal chuka, wahan zyada intezaar)
-        val budget = if (how == 1) 1500L else if (explicit) 250L else if (tiny) 700L else 350L
+        val budget = if (how == 1) 1200L else if (explicit) 200L else if (tiny) 500L else 200L
         mainHandler.postDelayed(fallback, budget)
-        val maxTries = if (tiny) 10 else if (delayMs > 0) 6 else 3
-        val firstDelay = 0L
+        val maxTries = if (tiny) 25 else if (delayMs > 0) 14 else 8
         try {
             sendExec.execute {
-                if (firstDelay > 0) {
-                    try { Thread.sleep(firstDelay) } catch (e: Exception) {}
-                }
+                // Flush ab main thread ko block nahi karta
+                if (!explicit) flushToApp()
                 var ok = false
                 var tries = 0
                 while (!ok && tries < maxTries) {
                     tries++
                     ok = svc.clickSend(tries == maxTries)
                     if (!ok && tries < maxTries) {
-                        try { Thread.sleep(40) } catch (e: Exception) {}
+                        try { Thread.sleep(12) } catch (e: Exception) {}
                     }
                 }
                 mainHandler.removeCallbacks(fallback)
                 learnSend(pkg, ok, tiny)
-                if (!ok) mainHandler.post(fallback)
+                if (!ok) mainHandler.postAtFrontOfQueue(fallback)
             }
         } catch (e: Exception) {
             mainHandler.removeCallbacks(fallback)
-            mainHandler.post(fallback)
+            mainHandler.postAtFrontOfQueue(fallback)
         }
     }
 
