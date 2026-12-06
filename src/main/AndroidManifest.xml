@@ -1,6 +1,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
-        android:label="@string/app_name">
+        android:label="@string/app_name"
+        android:icon="@drawable/ic_keyboard_icon">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="My Keyboard"
+            android:theme="@android:style/Theme.DeviceDefault.Light">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".MyKeyboardService"
             android:label="@string/app_name"
@@ -13,6 +26,7 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+
         <service
             android:name=".SendAccessibilityService"
             android:label="My Keyboard Send"
