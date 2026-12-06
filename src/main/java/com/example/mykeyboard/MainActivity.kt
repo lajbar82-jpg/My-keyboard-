@@ -31,6 +31,13 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("kb", Context.MODE_PRIVATE)
 
+        // ---- Lock: code daale bina baaki app nahi khulti ----
+        if (!LicenseLock.isUnlocked(this)) {
+            setContentView(ScrollView(this).apply { addView(lockScreen()) })
+            return
+        }
+        LicenseLock.recheck(this)
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(24), dp(16), dp(32))
@@ -99,6 +106,69 @@ class MainActivity : Activity() {
         })
 
         setContentView(scroll)
+    }
+
+    // ---- Lock screen: Code mangwao, phir code daalo ----
+    private fun lockScreen(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(48), dp(20), dp(32))
+        }
+        box.addView(TextView(this).apply {
+            text = "6r Keyboard 🔒"
+            textSize = 26f
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        box.addView(TextView(this).apply {
+            text = "Pehle \"Code mangwao\" dabao, phir jo code mile wo neeche daalo.\n\nDevice ID: ${LicenseLock.deviceId(this@MainActivity)}"
+            textSize = 15f
+            setPadding(0, dp(16), 0, dp(16))
+        })
+        val status = TextView(this).apply {
+            textSize = 15f
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        box.addView(button("Code mangwao") {
+            status.text = "Request bhej raha hoon..."
+            LicenseLock.requestCode(this) { r ->
+                runOnUiThread {
+                    status.text = when (r) {
+                        "SENT" -> "Request bhej di. Ab code maango aur neeche daalo."
+                        "BLOCKED" -> "Ye device block hai."
+                        else -> "Internet ya server ki dikkat. Dobara try karo."
+                    }
+                }
+            }
+        })
+        val codeBox = EditText(this).apply {
+            hint = "Code yahan daalo"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        box.addView(codeBox)
+        box.addView(button("Unlock") {
+            val c = codeBox.text.toString().trim()
+            if (c.isEmpty()) {
+                status.text = "Pehle code daalo"
+                return@button
+            }
+            status.text = "Check ho raha hai..."
+            LicenseLock.verify(this, c) { ok, r ->
+                runOnUiThread {
+                    if (ok) {
+                        recreate()
+                    } else {
+                        status.text = when (r) {
+                            "WAIT" -> "Bahut galat try ho gaye. Thodi der baad try karo."
+                            "BLOCKED" -> "Ye device block hai."
+                            "ERR" -> "Internet ya server ki dikkat."
+                            else -> "Galat code."
+                        }
+                    }
+                }
+            }
+        })
+        box.addView(status)
+        return box
     }
 
     private fun section(title: String) = TextView(this).apply {
