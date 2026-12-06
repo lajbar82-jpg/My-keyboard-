@@ -78,6 +78,92 @@ private class CropDrawable(private val bmp: android.graphics.Bitmap, private val
     override fun getOpacity(): Int = android.graphics.PixelFormat.OPAQUE
 }
 
+// Key ke beech me icon banata hai (gear, shift, delete, globe, smile)
+private class IconDrawable(private val kind: Int, private val color: Int, private val sizePx: Int) : Drawable() {
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val path = android.graphics.Path()
+    override fun getIntrinsicWidth(): Int = sizePx
+    override fun getIntrinsicHeight(): Int = sizePx
+    override fun draw(c: android.graphics.Canvas) {
+        val b = bounds
+        if (b.width() <= 0) return
+        c.save()
+        c.translate(b.left.toFloat(), b.top.toFloat())
+        val u = b.width() / 24f
+        c.scale(u, u)
+        p.color = color
+        p.strokeWidth = 1.8f
+        p.strokeCap = android.graphics.Paint.Cap.ROUND
+        p.strokeJoin = android.graphics.Paint.Join.ROUND
+        path.reset()
+        when (kind) {
+            0 -> {   // gear
+                p.style = android.graphics.Paint.Style.STROKE
+                c.drawCircle(12f, 12f, 3f, p)
+                c.drawLines(floatArrayOf(
+                    12f, 2f, 12f, 5f, 12f, 19f, 12f, 22f,
+                    2f, 12f, 5f, 12f, 19f, 12f, 22f, 12f,
+                    4.9f, 4.9f, 7f, 7f, 17f, 17f, 19.1f, 19.1f,
+                    4.9f, 19.1f, 7f, 17f, 17f, 7f, 19.1f, 4.9f
+                ), p)
+            }
+            1, 2 -> {   // shift (2 = caps lock)
+                p.style = android.graphics.Paint.Style.FILL
+                path.moveTo(12f, 4f); path.lineTo(20f, 13f); path.lineTo(15f, 13f)
+                path.lineTo(15f, 18f); path.lineTo(9f, 18f); path.lineTo(9f, 13f)
+                path.lineTo(4f, 13f); path.close()
+                c.drawPath(path, p)
+                if (kind == 2) c.drawRect(9f, 20f, 15f, 21.6f, p)
+            }
+            3 -> {   // delete
+                p.style = android.graphics.Paint.Style.STROKE
+                path.moveTo(9f, 6f); path.lineTo(19f, 6f); path.quadTo(21f, 6f, 21f, 8f)
+                path.lineTo(21f, 16f); path.quadTo(21f, 18f, 19f, 18f)
+                path.lineTo(9f, 18f); path.lineTo(3f, 12f); path.close()
+                c.drawPath(path, p)
+                c.drawLines(floatArrayOf(12f, 10f, 16f, 14f, 16f, 10f, 12f, 14f), p)
+            }
+            4 -> {   // globe
+                p.style = android.graphics.Paint.Style.STROKE
+                c.drawCircle(12f, 12f, 9f, p)
+                c.drawOval(android.graphics.RectF(8f, 3f, 16f, 21f), p)
+                c.drawLine(3f, 12f, 21f, 12f, p)
+            }
+            else -> {   // smile
+                p.style = android.graphics.Paint.Style.STROKE
+                c.drawCircle(12f, 12f, 9f, p)
+                path.moveTo(8f, 14f)
+                path.cubicTo(9f, 15.6f, 10.4f, 16.5f, 12f, 16.5f)
+                path.cubicTo(13.6f, 16.5f, 15f, 15.6f, 16f, 14f)
+                c.drawPath(path, p)
+                p.style = android.graphics.Paint.Style.FILL
+                c.drawCircle(9f, 10f, 1.1f, p)
+                c.drawCircle(15f, 10f, 1.1f, p)
+            }
+        }
+        c.restore()
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+}
+
+// Key jis par icon bilkul beech me banta hai
+private class IconTextView(ctx: Context) : TextView(ctx) {
+    var icon: Drawable? = null
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        val d = icon ?: return
+        val w = d.intrinsicWidth
+        val h = d.intrinsicHeight
+        val l = (width - w) / 2
+        val t = (height - h) / 2
+        d.setBounds(l, t, l + w, t + h)
+        d.draw(canvas)
+    }
+}
+
 class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var KEY_H = 52      // key height (dp)
     private val V_MARGIN = 3    // vertical gap (dp)
@@ -134,6 +220,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private val letterKeys = ArrayList<Pair<Char, TextView>>()
     private var shiftKey: TextView? = null
     private var shiftKeyOn = false
+    private var shiftSig = -1
     private var spellChecker: SpellCheckerSession? = null
     private var currentWord: String = ""
     private var lastSuggestions: List<String> = emptyList()
@@ -161,7 +248,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     // ---- Auto Click Spot (gol icon): sab apps ke liye ek hi jagah ----
     private var spotOn = false
     private var spotMs = 0         // 0 se 300 ms: send trigger ke kitni der baad spot par tap hoga
-    private var spotRetryOn = true // tap ke baad text khali na ho to dobara tap
 
     // Tap ka nigraan: Android me asli touch aate hi chalta hua (injected) tap cancel ho jata hai.
     // Isliye tap tab lagate hain jab ungli keyboard par na ho, aur baad me check karte hain ke send hua ya nahi
@@ -172,10 +258,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var spotJobStamp = 0L
     private var spotWant = false
     private var spotWaitSince = 0L
-    private var spotAttempt = 0
-    private val SPOT_QUIET = 0L         // ungli hatate hi turant tap
+    private val SPOT_QUIET = 25L        // ungli hatane ke itne ms baad tap
     private val SPOT_MAXWAIT = 500L     // itna ruk kar bhi shanti na mile to tap laga dete hain
-    private val SPOT_VERIFY = 180L      // tap ke itne ms baad check: text khali hua ya nahi
 
     private fun trackTouch(ev: MotionEvent) {
         fingersDown = when (ev.actionMasked) {
@@ -194,7 +278,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         cSendHow = p.getInt(pkgKey("send_how"), 0).coerceIn(0, 2)
         spotOn = p.getBoolean("spot_on", false)
         spotMs = p.getInt("spot_ms", 0).coerceIn(0, 300)
-        spotRetryOn = p.getBoolean("spot_retry", true)
     }
 
     // ---- Auto send (ungli hatane ke baad X ms me khud send) ----
@@ -376,6 +459,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         letterKeys.clear()
         shiftKey = null
         shiftKeyOn = false
+        shiftSig = -1
         root.addView(buildStrip())
         val l = buildLetters()
         val n = buildNumbers()
@@ -484,12 +568,14 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             if (tv.text.toString() != want) tv.text = want
         }
         val sk = shiftKey ?: return
-        val icon = if (shiftState == 2) "⇪" else "⇧"
-        if (sk.text.toString() != icon) sk.text = icon
+        val sig = (if (shiftState == 2) 2 else 0) + (if (up) 1 else 0)
+        if (sig != shiftSig) {
+            shiftSig = sig
+            iconKey(sk, if (shiftState == 2) 2 else 1, if (up) Color.WHITE else C_TEXT)
+        }
         if (up != shiftKeyOn) {
             shiftKeyOn = up
             sk.background = dr(if (up) dShiftOn else dSpecial)
-            sk.setTextColor(if (up) Color.WHITE else C_TEXT)
         }
     }
     private fun buildStrip(): LinearLayout {
@@ -499,10 +585,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         row.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(STRIP_H)
         )
-        val gear = TextView(this)
-        gear.text = "⚙"
-        gear.textSize = 20f
-        gear.setTextColor(C_TEXT)
+        val gear = IconTextView(this)
+        gear.icon = IconDrawable(0, C_TEXT, dp(22))
         gear.gravity = Gravity.CENTER
         gear.isHapticFeedbackEnabled = false
         gear.layoutParams = LinearLayout.LayoutParams(dp(48), dp(STRIP_H))
@@ -613,7 +697,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             r.addView(spacer(0.5f))
         })
         box.addView(makeRow { r ->
-            val s = styledKey("⇧", 1.3f, true, 20f)
+            val s = styledKey("", 1.3f, true, 20f)
+            iconKey(s, 1)
             s.setOnClickListener {
                 val now = SystemClock.uptimeMillis()
                 shiftState = when {
@@ -634,13 +719,16 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         })
         box.addView(makeRow { r ->
             r.addView(actionKey("123", 1.3f) { page = 1; showPage() })
-            val globe = actionKey("🌐", 1.3f, textSp = 20f) { switchNextKeyboard() }
+            val globe = actionKey("", 1.3f, textSp = 20f) { switchNextKeyboard() }
             globe.setOnLongClickListener {
                 showKeyboardPicker()
                 true
             }
+            iconKey(globe, 4)
             r.addView(globe)
-            r.addView(actionKey("😊", 1.1f, textSp = 20f) { page = 2; showPage() })
+            val emo = actionKey("", 1.1f, textSp = 20f) { page = 2; showPage() }
+            iconKey(emo, 5)
+            r.addView(emo)
             val space = styledKey("space", 3.2f, false, 16f)
             onPress(space) { spaceAction() }
             r.addView(space)
@@ -851,25 +939,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         spotHint2.gravity = Gravity.CENTER
         spotHint2.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28))
         box.addView(spotHint2)
-
-        // ---- Miss hone par dobara tap ----
-        box.addView(label("Miss par dobara tap"))
-        box.addView(makeRow { r ->
-            val toggle = styledKey("ON", 1f, true, 18f)
-            val upd: () -> Unit = {
-                toggle.text = if (spotRetryOn) "ON" else "OFF"
-                toggle.background = dr(if (spotRetryOn) dBlue else dSpecial)
-                toggle.setTextColor(if (spotRetryOn) Color.WHITE else C_TEXT)
-            }
-            upd()
-            posRefresh.add(upd)
-            toggle.setOnClickListener {
-                spotRetryOn = !spotRetryOn
-                prefs.edit().putBoolean("spot_retry", spotRetryOn).apply()
-                upd()
-            }
-            r.addView(toggle)
-        })
 
         // ---- Auto send ON/OFF ----
         box.addView(label("Auto send (is app ke liye)"))
@@ -1084,6 +1153,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private fun makeRow(fill: (LinearLayout) -> Unit): LinearLayout {
         val r = LinearLayout(this)
         r.orientation = LinearLayout.HORIZONTAL
+        r.isBaselineAligned = false      // alag font size ki keys upar-neeche na hon
         fill(r)
         return r
     }
@@ -1108,8 +1178,14 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         sl.addState(intArrayOf(), layer(normal))
         return InsetDrawable(sl, dp(H_MARGIN), dp(V_MARGIN), dp(H_MARGIN), dp(V_MARGIN))
     }
+    private fun iconKey(t: TextView, kind: Int, color: Int = C_TEXT) {
+        (t as? IconTextView)?.let {
+            it.icon = IconDrawable(kind, color, dp(22))
+            it.invalidate()
+        }
+    }
     private fun styledKey(label: String, weight: Float, special: Boolean, textSp: Float): TextView {
-        val t = TextView(this)
+        val t = IconTextView(this)
         t.text = label
         t.textSize = textSp
         t.setTextColor(C_TEXT)
@@ -1258,7 +1334,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         scheduleAutoSend()
     }
     private fun deleteKey(weight: Float): TextView {
-        val t = styledKey("⌫", weight, true, 20f)
+        val t = styledKey("", weight, true, 20f)
+        iconKey(t, 3)
         var delay = 100L
         var count = 0
         val repeat = object : Runnable {
@@ -1343,7 +1420,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         try { currentInputConnection?.getTextBeforeCursor(1, 0) } catch (e: Exception) {}
     }
 
-    // ---- Spot send: tap tab lagta hai jab ungli keyboard par na ho; phir check, aur zarurat par dobara ----
+    // ---- Spot send: tap tab lagta hai jab ungli keyboard par na ho ----
     private fun startSpotSend(delayMs: Long, explicit: Boolean) {
         val now = SystemClock.uptimeMillis()
         spotWant = true
@@ -1351,7 +1428,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         if (spotJobActive && now - spotJobStamp < 3000L) return   // chal rahe kaam ko hi nayi request mil jati hai
         spotJobActive = true
         spotJobStamp = now
-        spotAttempt = 0
         val go = Runnable { mainHandler.postDelayed({ spotStep() }, delayMs) }
         val ic = currentInputConnection
         if (explicit || ic == null) { go.run(); return }
@@ -1381,42 +1457,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             return
         }
         spotWant = false
-        val seq = typeSeq
         s.tapSpot(0L)
-        if (!spotRetryOn) {
-            finishSpot()
-            return
-        }
-        val ic = currentInputConnection
-        mainHandler.postDelayed({ verifySpot(ic, seq) }, SPOT_VERIFY)
-    }
-
-    // Send ke baad app ka text khali ho jata hai. Khali na ho (aur user ne naya kuch type na kiya ho) to tap miss hua tha
-    private fun verifySpot(ic: InputConnection?, seq: Int) {
-        if (ic == null || typeSeq != seq) { finishSpot(); return }
-        try {
-            sendExec.execute {
-                val left = try { ic.getTextBeforeCursor(1, 0) } catch (e: Exception) { null }
-                val right = try { ic.getTextAfterCursor(1, 0) } catch (e: Exception) { null }
-                val notEmpty = (left?.isNotEmpty() == true) || (right?.isNotEmpty() == true)
-                mainHandler.post {
-                    if (notEmpty && typeSeq == seq && spotAttempt < 2) {
-                        spotAttempt++
-                        spotWant = true
-                        spotWaitSince = SystemClock.uptimeMillis()
-                        spotStep()
-                    } else {
-                        finishSpot()
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            finishSpot()
-        }
+        finishSpot()
     }
 
     private fun finishSpot() {
-        spotAttempt = 0
         if (spotWant) {
             spotWaitSince = SystemClock.uptimeMillis()
             mainHandler.post { spotStep() }
