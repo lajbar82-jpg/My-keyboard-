@@ -209,8 +209,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         loadingWords = true
         Thread {
             try {
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-                Thread.sleep(1500)   // keyboard khulne/switch hone ke time CPU na khaye
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
+                Thread.sleep(250)    // keyboard khulte hi dictionary jaldi load hoti hai
                 val list = ArrayList<String>(450000)
                 // English + Hindi (Roman) dono dictionary load hoti hain
                 for (file in listOf("words.txt", "hinglish.txt")) {
@@ -218,7 +218,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                         assets.open(file).bufferedReader().useLines { seq ->
                             for (line in seq) {
                                 val w = line.trim().lowercase()
-                                if (w.length >= 2 && w.all { it in 'a'..'z' || it == '\'' }) list.add(w)
+                                if ((w.length >= 2 || w == "a" || w == "i") && w.all { it in 'a'..'z' || it == '\'' }) list.add(w)
                             }
                         }
                     } catch (e: Exception) {
@@ -497,26 +497,26 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         if (lastSuggestions.isNotEmpty()) updateSuggestions(emptyList())
     }
 
-    // Dictionary ki search background me hoti hai, taake typing aur send atke nahi
+    // Suggestions ki list: pehle dictionary ke words (prefix), phir spell checker ke. Kam hon to typed word aakhir me
+    private fun buildSugList(word: String, local: List<String>, spell: List<String>): List<String> {
+        val m = (local.take(2) + spell + local).distinct().filter { it != word }.take(3)
+        return when {
+            m.isEmpty() -> listOf(word)
+            m.size < 3 -> m + word
+            else -> m
+        }
+    }
+
+    // Dictionary ki binary search bahut tez hai, isliye seedha usi waqt (bina thread/delay ke) suggestions aate hain
     private fun requestSuggestions() {
         val word = currentWord
-        updateSuggestions(listOf(word))
-        try {
-            bg.execute {
-                if (word != currentWord) return@execute
-                val res = localSuggest(word)
-                lastLocalWord = word
-                lastLocal = res
-                mainHandler.post {
-                    if (word == currentWord) {
-                        updateSuggestions((listOf(word) + res).distinct().take(3))
-                    }
-                }
-            }
-        } catch (e: Exception) {
-        }
+        val res = localSuggest(word)
+        lastLocalWord = word
+        lastLocal = res
+        updateSuggestions(buildSugList(word, res, emptyList()))
+        // Spell checker (galat spelling ki correction) thodi der baad jodta hai
         mainHandler.removeCallbacks(suggestRunnable)
-        mainHandler.postDelayed(suggestRunnable, 150)
+        mainHandler.postDelayed(suggestRunnable, 80)
     }
     // Alphabets / digits ki set ki hui ginti poori hote hi seedha send
     private fun checkCountSend() {
@@ -541,7 +541,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         for (i in 0 until info.suggestionsCount) list.add(info.getSuggestionAt(i))
         val word = currentWord
         val local = if (lastLocalWord == word) lastLocal else emptyList()
-        val out = (listOf(word) + local + list).distinct().take(3)
+        val out = buildSugList(word, local, list)
         mainHandler.post {
             if (currentWord.isNotEmpty() && currentWord == word) updateSuggestions(out)
         }
@@ -589,13 +589,10 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             }
             r.addView(globe)
             r.addView(actionKey("😊", 1.1f, textSp = 20f) { page = 2; showPage() })
-            val space = styledKey("space", 4f, false, 16f)
-            space.setOnClickListener { spaceAction() }
-            space.setOnLongClickListener {
-                showKeyboardPicker()
-                true
-            }
+            val space = styledKey("space", 3.2f, false, 16f)
+            onPress(space) { spaceAction() }
             r.addView(space)
+            r.addView(charKey(".", 0.9f))      // space ke side me dot (.)
             r.addView(sendKey(2.4f))
         })
         return box
@@ -607,12 +604,14 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.background = dr(dBlue)
         t.setTextColor(Color.WHITE)
         t.setOnTouchListener { v, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    v.isPressed = true
-                    sendMessage(0L)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (!v.isPressed) {          // ek touch par sirf ek hi baar send
+                        v.isPressed = true
+                        sendMessage(0L)
+                    }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
                     v.isPressed = false
                 }
             }
@@ -635,7 +634,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             r.addView(actionKey("abc", 1f) { page = 0; showPage() })
             r.addView(charKey("0"))
             val numSpace = styledKey("space", 1f, false, 16f)
-            numSpace.setOnClickListener { spaceAction() }
+            onPress(numSpace) { spaceAction() }
             r.addView(numSpace)
         })
         val right = LinearLayout(this)
@@ -929,19 +928,21 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         header.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(24)
         )
-        fun credit(g: Int): TextView {
+        fun credit(text: String, g: Int, w: Float): TextView {
             val tv = TextView(this)
-            tv.text = "Made by 6rDOLLAR"
-            tv.textSize = 11f
+            tv.text = text
+            tv.textSize = 10f
+            tv.setSingleLine(true)
             tv.setTextColor(C_TEXT)
-            tv.alpha = 0.7f
+            tv.alpha = 0.8f
             tv.gravity = g or Gravity.CENTER_VERTICAL
-            tv.setPadding(dp(8), 0, dp(8), 0)
-            tv.layoutParams = LinearLayout.LayoutParams(0, dp(24), 1f)
+            tv.setPadding(dp(4), 0, dp(4), 0)
+            tv.layoutParams = LinearLayout.LayoutParams(0, dp(24), w)
             return tv
         }
-        header.addView(credit(Gravity.START))
-        header.addView(credit(Gravity.END))
+        header.addView(credit("Made by 6rDOLLAR", Gravity.START, 1f))
+        header.addView(credit("BROTHER 6rCLAIMAX", Gravity.CENTER_HORIZONTAL, 1.2f))
+        header.addView(credit("Made by 6rDOLLAR", Gravity.END, 1f))
         outer.addView(header)
 
         outer.addView(scroll)
@@ -975,7 +976,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         box.addView(makeRow { r ->
             r.addView(actionKey("abc", 1.5f) { page = 0; showPage() })
             val space = styledKey("space", 5f, false, 16f)
-            space.setOnClickListener { spaceAction() }
+            onPress(space) { spaceAction() }
             r.addView(space)
             r.addView(deleteKey(1.5f))
         })
@@ -988,7 +989,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.gravity = Gravity.CENTER
         t.isHapticFeedbackEnabled = false
         t.layoutParams = LinearLayout.LayoutParams(0, dp(KEY_H + 2 * V_MARGIN), 1f)
-        t.setOnClickListener {
+        onPress(t) {
             type(e)
             scheduleAutoSend()
         }
@@ -1044,6 +1045,19 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.layoutParams = LinearLayout.LayoutParams(0, dp(KEY_H + 2 * V_MARGIN), weight)
         return t
     }
+    // Key dabate hi (DOWN par) kaam karti hai, ungli hatane ka intezaar nahi
+    private fun onPress(t: TextView, action: () -> Unit) {
+        t.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    action()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.isPressed = false
+            }
+            true
+        }
+    }
     private fun actionKey(
         label: String, weight: Float, special: Boolean = true,
         textSp: Float = 16f, action: () -> Unit
@@ -1067,6 +1081,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                         type(txt)
                         onTyped()
                         checkCountSend()
+                        scheduleAutoSend()      // timer press par hi shuru, ungli hatane ka intezaar nahi
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -1076,13 +1091,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                         type((v as TextView).text.toString())
                         onTyped()
                         checkCountSend()
+                        scheduleAutoSend()
                     }
-                    scheduleAutoSend()
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     v.isPressed = false
                     if (SHOW_PREVIEW) hidePreview()
-                    scheduleAutoSend()
                 }
             }
             true
@@ -1246,12 +1260,23 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     // 2) Warna accessibility se Send button; na mile to thodi der baad Enter
     // 3) Kaunsa tareeka chala wo is app ke liye yaad rakhta hai
     // delayMs: abhi type kiya hua akshar app tak pahunchne ka thoda time (Send key par 0)
+    // App ko bhej chuke akshar ke baad ek chhota sa sawal poochta hai. Jawab aate hi pakka ho jata hai
+    // ke akshar app me type ho chuka, to uske foran baad send (bina kisi fixed delay ke)
+    private fun flushToApp() {
+        try { currentInputConnection?.getTextBeforeCursor(1, 0) } catch (e: Exception) {}
+    }
+
     private fun sendMessage(delayMs: Long = 25L) {
+        val explicit = delayMs == 0L
+        // Sirf 1 akshar/digit type hua ho to app ka Send button abhi dikha hi nahi hota (text khali tha),
+        // isliye aise me thoda zyada intezaar aur zyada koshish karte hain
+        val tiny = !explicit && (letterCount + digitCount) <= 1
         // ---- Auto Click Spot ----
         if (spotOn) {
             val s = SendAccessibilityService.instance
             if (s != null && s.hasSpot()) {
                 cancelAutoSend()
+                if (!explicit) flushToApp()
                 if (s.tapSpot(spotMs.toLong())) {
                     pendingText = false
                     afterSend()
@@ -1260,7 +1285,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             }
         }
 
-        val explicit = delayMs == 0L
         val hadText = pendingText
         cancelAutoSend()
         pendingText = false
@@ -1271,6 +1295,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             afterSend()
             return
         }
+        if (!explicit) flushToApp()
         afterSend()
         val pkg = currentInputEditorInfo?.packageName ?: ""
         val fallbackDone = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1280,13 +1305,14 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             if (mayEnter && fallbackDone.compareAndSet(false, true)) sendByEditorAction()
         }
         // App atak jaye to itne ms baad Enter (jis app me button chal chuka, wahan zyada intezaar)
-        val budget = if (how == 1) 1500L else if (explicit) 250L else 350L
+        val budget = if (how == 1) 1500L else if (explicit) 250L else if (tiny) 700L else 350L
         mainHandler.postDelayed(fallback, budget)
-        val maxTries = if (delayMs > 0) 6 else 3
+        val maxTries = if (tiny) 10 else if (delayMs > 0) 6 else 3
+        val firstDelay = 0L
         try {
             sendExec.execute {
-                if (delayMs > 0) {
-                    try { Thread.sleep(delayMs) } catch (e: Exception) {}
+                if (firstDelay > 0) {
+                    try { Thread.sleep(firstDelay) } catch (e: Exception) {}
                 }
                 var ok = false
                 var tries = 0
@@ -1298,7 +1324,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                     }
                 }
                 mainHandler.removeCallbacks(fallback)
-                learnSend(pkg, ok)
+                learnSend(pkg, ok, tiny)
                 if (!ok) mainHandler.post(fallback)
             }
         } catch (e: Exception) {
@@ -1308,8 +1334,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
 
     // Is app me kaunsa tareeka chala, yaad rakhta hai (agli baar seedha tez tareeke se)
-    private fun learnSend(pkg: String, accOk: Boolean) {
+    private fun learnSend(pkg: String, accOk: Boolean, tiny: Boolean = false) {
         try {
+            if (!accOk && tiny) return      // 1 akshar par button der se aata hai, ise "button nahi mila" na samjhein
             val p = sp()
             val howKey = "send_how_$pkg"
             val failKey = "send_fail_$pkg"
