@@ -8,7 +8,10 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
+import android.media.AudioManager
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
@@ -196,7 +199,17 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private val V_MARGIN = 3    // vertical gap (dp)
     private val H_MARGIN = 1    // horizontal gap (dp)
     private val STRIP_H = 46    // suggestions strip height (dp)
-    private val SHOW_PREVIEW = false
+    private var SHOW_PREVIEW = false   // app ke icon wali settings se "Key popup" ON/OFF
+
+    // ---- Naye settings (app ke icon wale screen se, SharedPreferences "kb") ----
+    private var pVibrate = false        // key dabane par vibration
+    private var pVibrateMs = 15         // vibration ki taqat (5 se 50 ms)
+    private var pSound = false          // key dabane ki awaaz
+    private var pAutoCap = true         // sentence ka pehla akshar apne aap bada
+    private var pDoubleSpace = true     // double space par full stop
+    private var pNumberRow = false      // letters ke upar number row
+    private var builtNumberRow = false
+    private var vibrator: Vibrator? = null
 
     // true = send se pehle ke faltu kaam (flush, suggestions) band. Sliders ki delay alag se chalti hai.
     private val FORCE_FAST = true
@@ -292,6 +305,38 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         cSendHow = p.getInt(pkgKey("send_how"), 0).coerceIn(0, 2)
         spotOn = p.getBoolean("spot_on", false)
         spotMs = p.getInt("spot_ms2", 0).coerceIn(0, 300)
+        // ---- app ke icon wale screen ki settings ----
+        pVibrate = p.getBoolean("vibrate", false)
+        pVibrateMs = p.getInt("vibrate_ms", 15).coerceIn(5, 50)
+        pSound = p.getBoolean("sound", false)
+        SHOW_PREVIEW = p.getBoolean("popup", false)
+        pAutoCap = p.getBoolean("auto_cap", true)
+        pDoubleSpace = p.getBoolean("double_space", true)
+        pNumberRow = p.getBoolean("number_row", false)
+    }
+
+    // Key dabane par vibration / awaaz (sirf tab jab app me ON ho)
+    @Suppress("DEPRECATION")
+    private fun keyFeedback() {
+        if (pVibrate) {
+            try {
+                val v = vibrator ?: (getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator).also { vibrator = it }
+                if (v != null) {
+                    if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        v.vibrate(VibrationEffect.createOneShot(pVibrateMs.toLong(), VibrationEffect.DEFAULT_AMPLITUDE))
+                    } else {
+                        v.vibrate(pVibrateMs.toLong())
+                    }
+                }
+            } catch (e: Throwable) {
+            }
+        }
+        if (pSound) {
+            try {
+                (getSystemService(Context.AUDIO_SERVICE) as AudioManager).playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
+            } catch (e: Throwable) {
+            }
+        }
     }
 
     // ---- Auto send (type hote hi / X ms me khud send) ----
@@ -448,7 +493,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         root = object : LinearLayout(this@MyKeyboardService) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 trackTouch(ev)
-                return super.dispatchTouchEvent(ev)
+                val handled = super.dispatchTouchEvent(ev)
+                val a = ev.actionMasked
+                // Key dabane par vibration / awaaz (key ka kaam pehle, feedback uske baad)
+                if ((a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) && page != 3) keyFeedback()
+                return handled
             }
         }
         root.orientation = LinearLayout.VERTICAL
@@ -494,6 +543,17 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         loadAppPrefs()
+        // App ke icon wale screen me theme / height / number row badla ho to keyboard naye sire se banta hai
+        if (::root.isInitialized && lettersView != null) {
+            val pp = sp()
+            val newH = pp.getInt("key_h", 52)
+            val newT = pp.getInt("theme", 0).coerceIn(0, THEMES.size - 1)
+            if (newH != KEY_H || newT != curTheme || pNumberRow != builtNumberRow) {
+                KEY_H = newH
+                applyTheme(newT)
+                build()
+            }
+        }
         // Naya text box ho tabhi sab reset. Restart (jaise send ke baad) par ginti, timer, page nahi chhedte.
         if (!restarting) {
             currentWord = ""
@@ -502,7 +562,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             digitCount = 0
             cancelAutoSend()
             // App se text padhne (blocking) ki jagah EditorInfo se cursor position lete hain
-            shiftState = if ((info?.initialSelStart ?: 0) <= 0) 1 else 0
+            shiftState = if (pAutoCap && (info?.initialSelStart ?: 0) <= 0) 1 else 0
             val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
             page = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) 1 else 0
         }
@@ -707,6 +767,13 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+        // Number row (app ke icon wali settings se ON ho to letters ke upar 1 2 3 ... 0)
+        builtNumberRow = pNumberRow
+        if (pNumberRow) {
+            box.addView(makeRow { r ->
+                for (c in "1234567890") r.addView(charKey(c.toString()))
+            })
+        }
         box.addView(makeRow { r ->
             for (c in rows[0]) r.addView(letterKey(c))
         })
@@ -1440,7 +1507,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val ic = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
         val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
-        if (now - lastSpaceTime < 400 && before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit()) {
+        if (pDoubleSpace && now - lastSpaceTime < 400 && before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit()) {
             typeSeq++
             ic.deleteSurroundingText(1, 0)
             ic.commitText(". ", 1)
@@ -1451,7 +1518,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             type(" ")
         }
         lastSpaceTime = now
-        if (shiftState == 0) {
+        if (shiftState == 0 && pAutoCap) {
             val b2 = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
             if (b2.length == 2 && b2[1] == ' ' && b2[0] in ".!?") {
                 shiftState = 1
@@ -1516,7 +1583,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
         if (before.isEmpty()) {
             pendingText = false          // text khali ho gaya, auto send ke liye kuch nahi bacha
-            if (shiftState == 0) {
+            if (shiftState == 0 && pAutoCap) {
                 shiftState = 1
                 refreshShift()
             }
@@ -1726,7 +1793,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         letterCount = 0
         digitCount = 0
         currentWord = ""
-        shiftState = 1
+        shiftState = if (pAutoCap) 1 else 0
         // Keys ka text badalna (26 views) tap ke baad karte hain, taake send pehle chale
         mainHandler.post {
             clearSuggestions()
