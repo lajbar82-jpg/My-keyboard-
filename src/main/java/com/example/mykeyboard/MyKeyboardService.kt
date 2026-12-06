@@ -198,7 +198,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private val STRIP_H = 46    // suggestions strip height (dp)
     private val SHOW_PREVIEW = false
 
-    // true = auto send aur spot ka delay hamesha 0 ms (sabse tez). Sliders tab ignore hote hain.
+    // true = send se pehle ke faltu kaam (flush, suggestions) band. Sliders ki delay alag se chalti hai.
     private val FORCE_FAST = true
 
     // true = alphabet dabate hi usi pal send (accessibility se button dhoondne ka wait nahi).
@@ -291,7 +291,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         cAuto = p.getBoolean(pkgKey("auto_send"), false)
         cSendHow = p.getInt(pkgKey("send_how"), 0).coerceIn(0, 2)
         spotOn = p.getBoolean("spot_on", false)
-        spotMs = if (FORCE_FAST) 0 else p.getInt("spot_ms2", 0).coerceIn(0, 300)
+        spotMs = p.getInt("spot_ms2", 0).coerceIn(0, 300)
     }
 
     // ---- Auto send (type hote hi / X ms me khud send) ----
@@ -442,7 +442,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     override fun onCreateInputView(): View {
         val prefs = sp()
         KEY_H = prefs.getInt("key_h", 52)
-        autoSendMs = if (FORCE_FAST) 0 else prefs.getInt("auto_send_ms2", 0).coerceIn(0, 300)
+        autoSendMs = prefs.getInt("auto_send_ms2", 0).coerceIn(0, 300)
         applyTheme(prefs.getInt("theme", 0))
         loadAppPrefs()
         root = object : LinearLayout(this@MyKeyboardService) {
@@ -928,8 +928,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         box.addView(spotText)
 
         val spotSeek = SeekBar(this)
-        spotSeek.max = 30                                   // 0..30 => 0..300 ms (10-10 step)
-        spotSeek.progress = (spotMs / 10).coerceIn(0, 30)
+        spotSeek.max = 39                                   // 0..10 ms (1-1 step), phir 20..300 ms (10-10 step)
+        spotSeek.progress = msToProg(spotMs)
         val accent = hexColor(THEMES[curTheme].accent)
         spotSeek.progressTintList = ColorStateList.valueOf(accent)
         spotSeek.thumbTintList = ColorStateList.valueOf(accent)
@@ -941,7 +941,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         spotSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                spotMs = if (FORCE_FAST) 0 else progress * 10
+                spotMs = progToMs(progress)
                 spotText.text = "Spot delay: $spotMs ms"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -991,8 +991,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         box.addView(msText)
 
         val seek = SeekBar(this)
-        seek.max = 30                                   // 0..30 => 0..300 ms (10-10 step)
-        seek.progress = (autoSendMs / 10).coerceIn(0, 30)
+        seek.max = 39                                   // 0..10 ms (1-1 step), phir 20..300 ms (10-10 step)
+        seek.progress = msToProg(autoSendMs)
         seek.progressTintList = ColorStateList.valueOf(accent)
         seek.thumbTintList = ColorStateList.valueOf(accent)
         seek.setPadding(dp(18), 0, dp(18), 0)
@@ -1003,7 +1003,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                autoSendMs = if (FORCE_FAST) 0 else progress * 10
+                autoSendMs = progToMs(progress)
                 msText.text = "Speed: $autoSendMs ms"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
@@ -1014,7 +1014,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         box.addView(seek)
 
         val hint = TextView(this)
-        hint.text = if (FORCE_FAST) "Fast mode ON: hamesha 0 ms (sab se tez)" else "0 ms = sab se tez          300 ms = dheema"
+        hint.text = "0 se 10 ms: 1-1 ka step          phir 10-10 ms          300 ms = dheema"
         hint.textSize = 12f
         hint.setTextColor(C_TEXT)
         hint.gravity = Gravity.CENTER
@@ -1119,7 +1119,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
 
     // Slider ki asli (user ne chuni hui) value, FORCE_FAST me bhi save hoti hai taake baad me band karne par wapas mile
-    private fun progress10(sb: SeekBar?): Int = ((sb?.progress ?: 0) * 10).coerceIn(0, 300)
+    private fun progress10(sb: SeekBar?): Int = progToMs(sb?.progress ?: 0)
+
+    // Slider: 0..10 ms me 1-1 ms ka step, uske baad 20..300 ms me 10-10 ms ka step
+    private fun progToMs(p: Int): Int = if (p <= 10) p.coerceAtLeast(0) else ((p - 9) * 10).coerceAtMost(300)
+    private fun msToProg(ms: Int): Int = if (ms <= 10) ms.coerceAtLeast(0) else (ms / 10 + 9).coerceAtMost(39)
 
     // ---- Emoji page: Recent + categories ----
     private fun loadRecents(): List<String> =
@@ -1629,7 +1633,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             val s = SendAccessibilityService.instance
             if (s != null && s.hasSpot()) {
                 cancelAutoSend()
-                startSpotSend(if (FORCE_FAST) 0L else spotMs.toLong(), explicit)
+                startSpotSend(spotMs.toLong(), explicit)
                 pendingText = false
                 afterSend()
                 return
