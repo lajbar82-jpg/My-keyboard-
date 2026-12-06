@@ -164,6 +164,33 @@ private class IconTextView(ctx: Context) : TextView(ctx) {
     }
 }
 
+// ---- Emoji ka data (category wise). Jo emoji phone na dikha sake, wo khud hat jate hain ----
+private val EMO_SMILEYS = "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 🤯 🤠 🥳 🥸 😎 🤓 🧐 😕 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 👹 👺 👻 👽 👾 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾 🙈 🙉 🙊 💋 💌 💘 💝 💖 💗 💓 💞 💕 💟 ❣️ 💔 ❤️ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 💯 💢 💥 💫 💦 💨 🕳️ 💣 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤"
+private val EMO_PEOPLE = "👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦿 🦵 🦶 👂 🦻 👃 🧠 🫀 🫁 🦷 🦴 👀 👁️ 👅 👄 👶 🧒 👦 👧 🧑 👱 👨 🧔 👩 🧓 👴 👵 🙍 🙎 🙅 🙆 💁 🙋 🧏 🙇 🤦 🤷 👮 🕵️ 💂 🥷 👷 🤴 👸 👳 👲 🧕 🤵 👰 🤰 🤱 👼 🎅 🤶 🦸 🦹 🧙 🧚 🧛 🧜 🧝 🧞 🧟 💆 💇 🚶 🧍 🧎 🏃 💃 🕺 🕴️ 👯 🧖 🧗 🤺 🏇 ⛷️ 🏂 🏌️ 🏄 🚣 🏊 ⛹️ 🏋️ 🚴 🚵 🤸 🤼 🤽 🤾 🤹 🧘 🛀 🛌 👭 👫 👬 💏 💑 👪 🗣️ 👤 👥 🫂 👣"
+private val EMO_ANIMALS = "🐵 🐒 🦍 🦧 🐶 🐕 🦮 🐩 🐺 🦊 🦝 🐱 🐈 🦁 🐯 🐅 🐆 🐴 🐎 🦄 🦓 🦌 🐮 🐂 🐃 🐄 🐷 🐖 🐗 🐽 🐏 🐑 🐐 🐪 🐫 🦙 🦒 🐘 🦏 🦛 🐭 🐁 🐀 🐹 🐰 🐇 🐿️ 🦔 🦇 🐻 🐨 🐼 🦥 🦦 🦨 🦘 🦡 🐾 🦃 🐔 🐓 🐣 🐤 🐥 🐦 🐧 🕊️ 🦅 🦆 🦢 🦉 🦩 🦚 🦜 🐸 🐊 🐢 🦎 🐍 🐲 🐉 🦕 🦖 🐳 🐋 🐬 🐟 🐠 🐡 🦈 🐙 🐚 🐌 🦋 🐛 🐜 🐝 🐞 🦗 🕷️ 🕸️ 🦂 🦟 🦠 💐 🌸 💮 🏵️ 🌹 🥀 🌺 🌻 🌼 🌷 🌱 🌲 🌳 🌴 🌵 🌾 🌿 ☘️ 🍀 🍁 🍂 🍃 🌍 🌎 🌏 🌑 🌒 🌓 🌔 🌕 🌖 🌗 🌘 🌙 🌚 🌛 🌜 ☀️ 🌝 🌞 ⭐ 🌟 🌠 ☁️ ⛅ ⛈️ 🌤️ 🌥️ 🌦️ 🌧️ 🌨️ 🌩️ 🌪️ 🌫️ 🌬️ 🌈 ☂️ ☔ ⚡ ❄️ ☃️ ⛄ ☄️ 🔥 💧 🌊"
+private val EMO_FOOD = "🍇 🍈 🍉 🍊 🍋 🍌 🍍 🥭 🍎 🍏 🍐 🍑 🍒 🍓 🥝 🍅 🥥 🥑 🍆 🥔 🥕 🌽 🌶️ 🥒 🥬 🥦 🧄 🧅 🍄 🥜 🌰 🍞 🥐 🥖 🥨 🥯 🥞 🧇 🧀 🍖 🍗 🥩 🥓 🍔 🍟 🍕 🌭 🥪 🌮 🌯 🥙 🧆 🥚 🍳 🥘 🍲 🥣 🥗 🍿 🧈 🧂 🥫 🍱 🍘 🍙 🍚 🍛 🍜 🍝 🍠 🍢 🍣 🍤 🍥 🥮 🍡 🥟 🥠 🥡 🦀 🦞 🦐 🦑 🦪 🍦 🍧 🍨 🍩 🍪 🎂 🍰 🧁 🥧 🍫 🍬 🍭 🍮 🍯 🍼 🥛 ☕ 🍵 🍶 🍾 🍷 🍸 🍹 🍺 🍻 🥂 🥃 🥤 🧃 🧉 🧊 🥢 🍽️ 🍴 🥄"
+private val EMO_ACTIVITY = "🎃 🎄 🎆 🎇 🧨 ✨ 🎈 🎉 🎊 🎋 🎍 🎎 🎏 🎐 🎑 🧧 🎀 🎁 🎗️ 🎟️ 🎫 🎖️ 🏆 🏅 🥇 🥈 🥉 ⚽ ⚾ 🥎 🏀 🏐 🏈 🏉 🎾 🥏 🎳 🏏 🏑 🏒 🥍 🏓 🏸 🥊 🥋 🥅 ⛳ ⛸️ 🎣 🤿 🎽 🎿 🛷 🥌 🎯 🪀 🪁 🎱 🔮 🧿 🎮 🕹️ 🎰 🎲 🧩 🧸 ♠️ ♥️ ♦️ ♣️ ♟️ 🃏 🀄 🎴 🎭 🖼️ 🎨 🧵 🧶"
+private val EMO_TRAVEL = "🌐 🗺️ 🗾 🧭 🏔️ ⛰️ 🌋 🗻 🏕️ 🏖️ 🏜️ 🏝️ 🏞️ 🏟️ 🏛️ 🏗️ 🧱 🏘️ 🏚️ 🏠 🏡 🏢 🏣 🏤 🏥 🏦 🏨 🏩 🏪 🏫 🏬 🏭 🏯 🏰 💒 🗼 🗽 ⛪ 🕌 🛕 🕍 ⛩️ 🕋 ⛲ ⛺ 🌁 🌃 🏙️ 🌄 🌅 🌆 🌇 🌉 ♨️ 🎠 🎡 🎢 💈 🎪 🚂 🚃 🚄 🚅 🚆 🚇 🚈 🚉 🚊 🚝 🚞 🚋 🚌 🚍 🚎 🚐 🚑 🚒 🚓 🚔 🚕 🚖 🚗 🚘 🚙 🛻 🚚 🚛 🚜 🏎️ 🏍️ 🛵 🦽 🦼 🛺 🚲 🛴 🛹 🚏 🛣️ 🛤️ 🛢️ ⛽ 🚨 🚥 🚦 🛑 🚧 ⚓ ⛵ 🛶 🚤 🛳️ ⛴️ 🛥️ 🚢 ✈️ 🛩️ 🛫 🛬 🪂 💺 🚁 🚟 🚠 🚡 🛰️ 🚀 🛸 🛎️ 🧳 ⌛ ⏳ ⌚ ⏰ ⏱️ ⏲️ 🕰️ 🕛 🕧 🕐 🕜 🕑 🕝 🕒 🕞 🕓 🕟 🕔 🕠 🕕 🕡 🕖 🕢 🕗 🕣 🕘 🕤 🕙 🕥 🕚 🕦"
+private val EMO_OBJECTS = "👓 🕶️ 🥽 🥼 🦺 👔 👕 👖 🧣 🧤 🧥 🧦 👗 👘 🥻 🩱 🩲 🩳 👙 👚 👛 👜 👝 🛍️ 🎒 👞 👟 🥾 🥿 👠 👡 🩰 👢 👑 👒 🎩 🎓 🧢 ⛑️ 📿 💄 💍 💎 🔇 🔈 🔉 🔊 📢 📣 📯 🔔 🔕 🎼 🎵 🎶 🎙️ 🎚️ 🎛️ 🎤 🎧 📻 🎷 🎸 🎹 🎺 🎻 🪕 🥁 📱 📲 ☎️ 📞 📟 📠 🔋 🔌 💻 🖥️ 🖨️ ⌨️ 🖱️ 🖲️ 💽 💾 💿 📀 🧮 🎥 🎞️ 📽️ 🎬 📺 📷 📸 📹 📼 🔍 🔎 🕯️ 💡 🔦 🏮 🪔 📔 📕 📖 📗 📘 📙 📚 📓 📒 📃 📜 📄 📰 🗞️ 📑 🔖 🏷️ 💰 💴 💵 💶 💷 💸 💳 🧾 💹 ✉️ 📧 📨 📩 📤 📥 📦 📫 📪 📬 📭 📮 🗳️ ✏️ ✒️ 🖋️ 🖊️ 🖌️ 🖍️ 📝 💼 📁 📂 🗂️ 📅 📆 🗒️ 🗓️ 📇 📈 📉 📊 📋 📌 📍 📎 🖇️ 📏 📐 ✂️ 🗃️ 🗄️ 🗑️ 🔒 🔓 🔏 🔐 🔑 🗝️ 🔨 🪓 ⛏️ ⚒️ 🛠️ 🗡️ ⚔️ 🔫 🏹 🛡️ 🔧 🔩 ⚙️ 🗜️ ⚖️ 🦯 🔗 ⛓️ 🧰 🧲 ⚗️ 🧪 🧫 🧬 🔬 🔭 📡 💉 🩸 💊 🩹 🩺 🚪 🛏️ 🛋️ 🪑 🚽 🚿 🛁 🪒 🧴 🧷 🧹 🧺 🧻 🧼 🧽 🧯 🛒 🚬 ⚰️ ⚱️ 🗿"
+private val EMO_SYMBOLS = "🏧 🚮 🚰 ♿ 🚹 🚺 🚻 🚼 🚾 🛂 🛃 🛄 🛅 ⚠️ 🚸 ⛔ 🚫 🚳 🚭 🚯 🚱 🚷 📵 🔞 ☢️ ☣️ ⬆️ ↗️ ➡️ ↘️ ⬇️ ↙️ ⬅️ ↖️ ↕️ ↔️ ↩️ ↪️ ⤴️ ⤵️ 🔃 🔄 🔙 🔚 🔛 🔜 🔝 🛐 ⚛️ 🕉️ ✡️ ☸️ ☯️ ✝️ ☦️ ☪️ ☮️ 🕎 🔯 ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ ⛎ 🔀 🔁 🔂 ▶️ ⏩ ⏭️ ⏯️ ◀️ ⏪ ⏮️ 🔼 ⏫ 🔽 ⏬ ⏸️ ⏹️ ⏺️ ⏏️ 🎦 🔅 🔆 📶 📳 📴 ♀️ ♂️ ⚧️ ✖️ ➕ ➖ ➗ ♾️ ‼️ ⁉️ ❓ ❔ ❕ ❗ 〰️ 💱 💲 ⚕️ ♻️ ⚜️ 🔱 📛 🔰 ⭕ ✅ ☑️ ✔️ ❌ ❎ ➰ ➿ 〽️ ✳️ ✴️ ❇️ ©️ ®️ ™️ #️⃣ *️⃣ 0️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 🔠 🔡 🔢 🔣 🔤 🅰️ 🆎 🅱️ 🆑 🆒 🆓 ℹ️ 🆔 Ⓜ️ 🆕 🆖 🅾️ 🆗 🅿️ 🆘 🆙 🆚 🈁 🈂️ 🔴 🟠 🟡 🟢 🔵 🟣 🟤 ⚫ ⚪ 🟥 🟧 🟨 🟩 🟦 🟪 🟫 ⬛ ⬜ ◼️ ◻️ ◾ ◽ ▪️ ▫️ 🔶 🔷 🔸 🔹 🔺 🔻 💠 🔘 🔳 🔲"
+private val EMO_FLAGS_EXTRA = "🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🏴‍☠️"
+private val FLAG_CODES = "PK IN AF AX AL DZ AS AD AO AI AQ AG AR AM AW AU AT AZ BS BH BD BB BY BE BZ BJ BM BT BO BA BW BR IO VG BN BG BF BI KH CM CA CV BQ KY CF TD CL CN CX CC CO KM CG CD CK CR CI HR CU CW CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FK FO FJ FI FR GF PF TF GA GM GE DE GH GI GR GL GD GP GU GT GG GN GW GY HT HN HK HU IS ID IR IQ IE IM IL IT JM JP JE JO KZ KE KI XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MQ MR MU YT MX FM MD MC MN ME MS MA MZ MM NA NR NP NL NC NZ NI NE NG NU NF KP MK MP NO OM PW PS PA PG PY PE PH PN PL PT PR QA RE RO RU RW WS SM ST SA SN RS SC SL SG SX SK SI SB SO ZA GS KR SS ES LK BL SH KN LC MF PM VC SD SR SJ SE CH SY TW TJ TZ TH TL TG TK TO TT TN TR TM TC TV UM VI UG UA AE GB US UY UZ VU VA VE VN WF EH YE ZM ZW"
+
+private fun flagOf(cc: String): String {
+    val a = 0x1F1E6 + (cc[0] - 'A')
+    val b = 0x1F1E6 + (cc[1] - 'A')
+    return String(Character.toChars(a)) + String(Character.toChars(b))
+}
+
+private fun emojiRawLists(): List<List<String>> {
+    fun words(s: String): List<String> = s.split(" ").filter { it.isNotEmpty() }
+    val flags = words(EMO_FLAGS_EXTRA) + words(FLAG_CODES).map { flagOf(it) }
+    return listOf(
+        words(EMO_SMILEYS), words(EMO_PEOPLE), words(EMO_ANIMALS), words(EMO_FOOD),
+        words(EMO_ACTIVITY), words(EMO_TRAVEL), words(EMO_OBJECTS), words(EMO_SYMBOLS), flags
+    )
+}
+
 class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var KEY_H = 52      // key height (dp)
     private val V_MARGIN = 3    // vertical gap (dp)
@@ -190,32 +217,13 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var numbersView: LinearLayout? = null
     private var emojiView: LinearLayout? = null
     private var settingsView: LinearLayout? = null
-    private val emojiList = listOf(
-        "😀","😃","😄","😁","😆","😅","😂","🤣",
-        "🙂","🙃","😉","😊","😇","🥰","😍","🤩",
-        "😘","😗","😚","😙","😋","😛","😜","🤪",
-        "😝","🤑","🤗","🤭","🤫","🤔","🤐","🤨",
-        "😐","😑","😶","😏","😒","🙄","😬","😮‍💨",
-        "😌","😔","😪","🤤","😴","😷","🤒","🤕",
-        "🤢","🤮","🤧","🥵","🥶","🥴","😵","🤯",
-        "🤠","🥳","😎","🤓","🧐","😕","😟","🙁",
-        "😮","😯","😲","😳","🥺","😦","😧","😨",
-        "😰","😥","😢","😭","😱","😖","😣","😞",
-        "😓","😩","😫","🥱","😤","😡","😠","🤬",
-        "😈","👿","💀","☠️","💩","🤡","👻","👽",
-        "👍","👎","👌","✌️","🤞","🤟","🤘","🤙",
-        "👈","👉","👆","👇","☝️","✋","🤚","🖐️",
-        "👋","🤝","🙏","💪","👏","🙌","🤲","✍️",
-        "❤️","🧡","💛","💚","💙","💜","🖤","🤍",
-        "💔","❣️","💕","💞","💓","💗","💖","💘",
-        "💝","💯","💢","💥","💫","💦","💨","🔥",
-        "⭐","🌟","✨","⚡","🌈","☀️","🌙","☁️",
-        "🎉","🎊","🎁","🎂","🏆","⚽","🏏","🎮",
-        "🍕","🍔","🍟","🌭","🍿","🍩","🍪","🍫",
-        "☕","🍵","🥤","🍎","🍌","🍉","🍇","🍓",
-        "🚗","🚕","🏍️","✈️","🚀","🏠","📱","💻",
-        "📷","🎧","🎵","💰","🔒","🔑","✅","❌"
-    )
+    private var emojiCat = 1
+    private val emojiTabs = ArrayList<TextView>()
+    private var emojiGrid: LinearLayout? = null
+    private var emojiScroll: ScrollView? = null
+    private var emojiCellH = 0
+    @Volatile private var emojiData: List<List<String>>? = null
+    private val emojiRaw: List<List<String>> by lazy { emojiRawLists() }
     private val sugViews = ArrayList<TextView>()
     private val letterKeys = ArrayList<Pair<Char, TextView>>()
     private var shiftKey: TextView? = null
@@ -257,9 +265,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var spotJobActive = false
     private var spotJobStamp = 0L
     private var spotWant = false
+    private var spotExplicit = false     // Send key dabayi: ungli uthte hi bina extra wait ke tap
+    private val spotPoll = Runnable { spotStep() }
     private var spotWaitSince = 0L
-    private val SPOT_QUIET = 25L        // ungli hatane ke itne ms baad tap
-    private val SPOT_MAXWAIT = 500L     // itna ruk kar bhi shanti na mile to tap laga dete hain
 
     private fun trackTouch(ev: MotionEvent) {
         fingersDown = when (ev.actionMasked) {
@@ -277,11 +285,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         cAuto = p.getBoolean(pkgKey("auto_send"), false)
         cSendHow = p.getInt(pkgKey("send_how"), 0).coerceIn(0, 2)
         spotOn = p.getBoolean("spot_on", false)
-        spotMs = p.getInt("spot_ms", 0).coerceIn(0, 300)
+        spotMs = p.getInt("spot_ms2", 0).coerceIn(0, 300)
     }
 
     // ---- Auto send (ungli hatane ke baad X ms me khud send) ----
-    private var autoSendMs = 200          // 0 se 300 ms
+    private var autoSendMs = 0            // 0 se 300 ms (0 = turant)
     private var pendingText = false
     private fun autoSendOn(): Boolean = cAuto
     private val autoSendRunnable = Runnable {
@@ -426,7 +434,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     override fun onCreateInputView(): View {
         val prefs = sp()
         KEY_H = prefs.getInt("key_h", 52)
-        autoSendMs = prefs.getInt("auto_send_ms", 200).coerceIn(0, 300)
+        autoSendMs = prefs.getInt("auto_send_ms2", 0).coerceIn(0, 300)
         applyTheme(prefs.getInt("theme", 0))
         loadAppPrefs()
         root = object : LinearLayout(this@MyKeyboardService) {
@@ -447,6 +455,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             spellChecker = null
         }
         loadWords()
+        loadEmojis()
         build()
         return root
     }
@@ -538,6 +547,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         numbersView?.visibility = if (page == 1) View.VISIBLE else View.GONE
         emojiView?.visibility = if (page == 2) View.VISIBLE else View.GONE
         settingsView?.visibility = if (page == 3) View.VISIBLE else View.GONE
+        if (page == 2 && emojiCat == 0) showEmojiCat(0)
         applyRootBg()
         syncSpot()
     }
@@ -927,7 +937,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {
-                sp().edit().putInt("spot_ms", spotMs).apply()
+                sp().edit().putInt("spot_ms2", spotMs).apply()
             }
         })
         box.addView(spotSeek)
@@ -989,7 +999,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {
-                sp().edit().putInt("auto_send_ms", autoSendMs).apply()
+                sp().edit().putInt("auto_send_ms2", autoSendMs).apply()
             }
         })
         box.addView(seek)
@@ -1098,24 +1108,114 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         })
         return outer
     }
+    // ---- Emoji page: Recent + categories ----
+    private fun loadRecents(): List<String> =
+        (sp().getString("emoji_recent", "") ?: "").split(" ").filter { it.isNotEmpty() }
+
+    private fun addRecent(e: String) {
+        val l = ArrayList<String>(loadRecents())
+        l.remove(e)
+        l.add(0, e)
+        while (l.size > 32) l.removeAt(l.size - 1)
+        sp().edit().putString("emoji_recent", l.joinToString(" ")).apply()
+    }
+
+    private fun loadEmojis() {
+        if (emojiData != null) return
+        try {
+            bg.execute {
+                try {
+                    val raw = emojiRaw
+                    if (android.os.Build.VERSION.SDK_INT >= 23) {
+                        val p = android.graphics.Paint()
+                        emojiData = raw.map { cat ->
+                            val ok = cat.filter { e -> try { p.hasGlyph(e) } catch (t: Throwable) { true } }
+                            if (ok.size >= cat.size / 2) ok else cat
+                        }
+                    } else {
+                        emojiData = raw
+                    }
+                } catch (t: Throwable) {
+                }
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun showEmojiCat(i: Int) {
+        emojiCat = i
+        val grid = emojiGrid ?: return
+        val data = emojiData ?: emojiRaw
+        val list = if (i == 0) loadRecents() else data.getOrElse(i - 1) { emptyList() }
+        grid.removeAllViews()
+        if (list.isEmpty()) {
+            val tv = TextView(this)
+            tv.text = "Abhi koi recent emoji nahi.\nKoi emoji use karein, yahan aa jayega"
+            tv.textSize = 14f
+            tv.setTextColor(C_TEXT)
+            tv.alpha = 0.7f
+            tv.gravity = Gravity.CENTER
+            tv.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, emojiCellH * 2
+            )
+            grid.addView(tv)
+        } else {
+            for (chunk in list.chunked(8)) {
+                grid.addView(makeRow { r ->
+                    for (e in chunk) r.addView(emojiKey(e))
+                    repeat(8 - chunk.size) {
+                        val sp = View(this)
+                        sp.layoutParams = LinearLayout.LayoutParams(0, emojiCellH, 1f)
+                        r.addView(sp)
+                    }
+                })
+            }
+        }
+        emojiScroll?.scrollTo(0, 0)
+        for ((idx, t) in emojiTabs.withIndex()) {
+            val on = idx == i
+            t.alpha = if (on) 1f else 0.55f
+            t.background = if (on) roundRect(C_SPECIAL, 8) else null
+        }
+    }
+
     private fun buildEmoji(): LinearLayout {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
+        val rowH = dp(KEY_H + 2 * V_MARGIN)
+        val tabH = dp(40)
+        emojiCellH = (3 * rowH - tabH) / 3
+        emojiTabs.clear()
+        emojiCat = if (loadRecents().isNotEmpty()) 0 else 1
+
+        // Upar: category bar (Recent, Smileys, People, Animals, Food, Activity, Travel, Objects, Symbols, Flags)
+        val icons = listOf("🕒", "😀", "👋", "🐻", "🍔", "⚽", "🚗", "💡", "🔣", "🏁")
+        box.addView(makeRow { r ->
+            for ((i, ic) in icons.withIndex()) {
+                val t = TextView(this)
+                t.text = ic
+                t.textSize = 20f
+                t.gravity = Gravity.CENTER
+                t.isHapticFeedbackEnabled = false
+                t.layoutParams = LinearLayout.LayoutParams(0, tabH, 1f)
+                t.setOnClickListener { showEmojiCat(i) }
+                emojiTabs.add(t)
+                r.addView(t)
+            }
+        })
+
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = false
         scroll.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(3 * (KEY_H + 2 * V_MARGIN))
+            LinearLayout.LayoutParams.MATCH_PARENT, 3 * rowH - tabH
         )
         val grid = LinearLayout(this)
         grid.orientation = LinearLayout.VERTICAL
-        for (chunk in emojiList.chunked(8)) {
-            grid.addView(makeRow { r ->
-                for (e in chunk) r.addView(emojiKey(e))
-                repeat(8 - chunk.size) { r.addView(spacer(1f)) }
-            })
-        }
         scroll.addView(grid)
         box.addView(scroll)
+        emojiGrid = grid
+        emojiScroll = scroll
+
         box.addView(makeRow { r ->
             r.addView(actionKey("abc", 1.5f) { page = 0; showPage() })
             val space = styledKey("space", 5f, false, 16f)
@@ -1123,17 +1223,25 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             r.addView(space)
             r.addView(deleteKey(1.5f))
         })
+        showEmojiCat(emojiCat)
         return box
     }
+
+    // Emoji: ungli uthne par type hota hai (scroll karte waqt galti se type nahi hota) aur Recent me jud jata hai
     private fun emojiKey(e: String): TextView {
         val t = TextView(this)
         t.text = e
         t.textSize = 26f
         t.gravity = Gravity.CENTER
         t.isHapticFeedbackEnabled = false
-        t.layoutParams = LinearLayout.LayoutParams(0, dp(KEY_H + 2 * V_MARGIN), 1f)
-        onPress(t) {
+        t.layoutParams = LinearLayout.LayoutParams(0, emojiCellH, 1f)
+        val sl = StateListDrawable()
+        sl.addState(intArrayOf(android.R.attr.state_pressed), roundRect(C_SPECIAL, 8))
+        sl.addState(intArrayOf(), android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        t.background = sl
+        t.setOnClickListener {
             type(e)
+            addRecent(e)
             scheduleAutoSend()
         }
         return t
@@ -1420,15 +1528,19 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         try { currentInputConnection?.getTextBeforeCursor(1, 0) } catch (e: Exception) {}
     }
 
-    // ---- Spot send: tap tab lagta hai jab ungli keyboard par na ho ----
+    // ---- Spot send: touch hote hi turant tap (ungli ka intezaar nahi) ----
     private fun startSpotSend(delayMs: Long, explicit: Boolean) {
         val now = SystemClock.uptimeMillis()
         spotWant = true
+        if (explicit) spotExplicit = true
         spotWaitSince = now
         if (spotJobActive && now - spotJobStamp < 3000L) return   // chal rahe kaam ko hi nayi request mil jati hai
         spotJobActive = true
         spotJobStamp = now
-        val go = Runnable { mainHandler.postDelayed({ spotStep() }, delayMs) }
+        val go = Runnable {
+            mainHandler.removeCallbacks(spotPoll)
+            mainHandler.postDelayed(spotPoll, delayMs)
+        }
         val ic = currentInputConnection
         if (explicit || ic == null) { go.run(); return }
         // Akshar app tak pahunch gaya, ye pakka karne ke liye (main thread roke bina) ek sawal
@@ -1446,19 +1558,43 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val s = SendAccessibilityService.instance
         if (!spotWant || s == null || !s.hasSpot()) {
             spotWant = false
+            spotExplicit = false
             spotJobActive = false
             return
         }
         val now = SystemClock.uptimeMillis()
         spotJobStamp = now
-        val busy = fingersDown > 0 || now - lastTouchAt < SPOT_QUIET
-        if (busy && now - spotWaitSince < SPOT_MAXWAIT) {
-            mainHandler.postDelayed({ spotStep() }, 6)
-            return
-        }
+        // Ungli rakhi ho ya hati ho, koi intezaar nahi: touch hote hi turant tap
         spotWant = false
+        spotExplicit = false
+        val seq = typeSeq
         s.tapSpot(0L)
+        checkSpotLater(seq)
         finishSpot()
+    }
+
+    // Safety: tap cancel ho gaya (text abhi bhi pada hai) to sirf ek baar chupchap dobara tap.
+    // Agar send ho gaya ya user ne kuch naya type kiya to kuch nahi karta.
+    private fun checkSpotLater(seq: Int) {
+        val ic = currentInputConnection ?: return
+        mainHandler.postDelayed({
+            if (typeSeq == seq) {
+                try {
+                    sendExec.execute {
+                        val left = try { ic.getTextBeforeCursor(1, 0) } catch (e: Exception) { null }
+                        val right = try { ic.getTextAfterCursor(1, 0) } catch (e: Exception) { null }
+                        val notEmpty = (left?.isNotEmpty() == true) || (right?.isNotEmpty() == true)
+                        if (notEmpty) {
+                            mainHandler.post {
+                                val s2 = SendAccessibilityService.instance
+                                if (typeSeq == seq && s2 != null && s2.hasSpot()) s2.tapSpot(0L)
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                }
+            }
+        }, 220L)
     }
 
     private fun finishSpot() {
