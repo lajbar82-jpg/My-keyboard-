@@ -9,7 +9,7 @@ import java.security.MessageDigest
 
 object LicenseLock {
     // Apps Script ka Web app URL yahan paste karna (script ke baad milega)
-    const val SCRIPT_URL = "YAHAN_URL_PASTE_KARO"
+    const val SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxW4xc5jiH2iBdeasXtFSohN3H46dMmQTd1z2ICfik1393UGTjiJ5Bza8bFpELDd8OV/exec"
     // Koi bhi apna random text
     private const val SALT = "6r-apna-random-text-123"
 
