@@ -321,6 +321,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     // ---- Auto Click Spot (round icon): one position for all apps ----
     private var spotOn = false
     private var spotMs = 0         // delay between the send trigger and the tap on the spot
+    private var spotRetryOn = true // Spot retry ON/OFF (second tap if text is still there)
+    private var spotRetryMs = 120  // Spot retry delay after the first tap (1 to 120 ms)
 
     @Volatile private var typeSeq = 0          // increases on every type/delete
     @Volatile private var fingersDown = 0
@@ -347,6 +349,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         cSendHow = p.getInt(pkgKey("send_how"), 0).coerceIn(0, 2)
         spotOn = p.getBoolean("spot_on", false)
         spotMs = p.getInt("spot_ms2", 0).coerceIn(0, 300)
+        spotRetryOn = p.getBoolean("spot_retry_on", true)
+        spotRetryMs = p.getInt("spot_retry_ms", 120).coerceIn(1, 120)
         // ---- app screen settings ----
         pVibrate = p.getBoolean("vibrate", false)
         pVibrateMs = p.getInt("vibrate_ms", 15).coerceIn(5, 50)
@@ -1242,6 +1246,16 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             { if (idx < SPEEDS.size - 1) { idx++; save(SPEEDS[idx]) } })
     }
 
+    // Retry delay selector: 1..10 ms (step 1), then 20..120 ms (step 10)
+    private val RETRY_STEPS: List<Int> = (1..10).toList() + (20..120 step 10).toList()
+
+    private fun retryStepper(box: LinearLayout, title: String, cur: Int, save: (Int) -> Unit) {
+        var idx = RETRY_STEPS.indices.minByOrNull { Math.abs(RETRY_STEPS[it] - cur) } ?: 0
+        stepperRow(box, title, { "${RETRY_STEPS[idx]} ms" },
+            { if (idx > 0) { idx--; save(RETRY_STEPS[idx]) } },
+            { if (idx < RETRY_STEPS.size - 1) { idx++; save(RETRY_STEPS[idx]) } })
+    }
+
     // Count selector 1..8
     private fun countStepper(box: LinearLayout, title: String, cur: Int, save: (Int) -> Unit) {
         var n = cur.coerceIn(1, 8)
@@ -1345,6 +1359,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                     spotMs = it
                     prefs.edit().putInt("spot_ms2", it).apply()
                 }
+                box.addView(menuLabel("Retry (second tap if the text is still there)"))
+                box.addView(menuRow("Spot retry", spotRetryOn, { putBool("spot_retry_on", it) }, null))
+                retryStepper(box, "Retry delay (1 to 120 ms)", spotRetryMs) { putInt("spot_retry_ms", it) }
                 box.addView(menuButton("Move icon to center", false) {
                     SendAccessibilityService.instance?.resetSpot()
                 })
@@ -1900,7 +1917,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     // Safety: if the tap was cancelled (text is still there), quietly tap once more.
     // If send worked, or the user typed something new, it does nothing.
+    // Retry can be switched OFF and its delay set (1 to 120 ms) in the Speed Based menu.
     private fun checkSpotLater(seq: Int) {
+        if (!spotRetryOn) return
         val ic = currentInputConnection ?: return
         mainHandler.postDelayed({
             if (typeSeq == seq) {
@@ -1919,7 +1938,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 } catch (e: Exception) {
                 }
             }
-        }, 120L)
+        }, spotRetryMs.toLong())
     }
 
     private fun finishSpot() {
