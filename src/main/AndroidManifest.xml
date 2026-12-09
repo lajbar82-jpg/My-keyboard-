@@ -17,6 +17,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Apne Auto Words add/delete karne wali screen -->
+        <activity
+            android:name=".CustomWordsActivity"
+            android:exported="false"
+            android:label="Apne Auto Words"
+            android:theme="@android:style/Theme.DeviceDefault.Light" />
+
         <service
             android:name=".MyKeyboardService"
             android:label="@string/app_name"
