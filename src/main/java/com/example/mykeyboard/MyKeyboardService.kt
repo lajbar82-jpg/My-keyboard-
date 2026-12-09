@@ -29,7 +29,6 @@ import android.view.textservice.TextServicesManager
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
@@ -43,7 +42,7 @@ private class KbTheme(
     val text: String,
     val accent: String,
     val accentPressed: String,
-    val bgName: String = ""      // res/drawable me image ka naam (khali = sirf rang)
+    val bgName: String = ""      // image name in res/drawable (empty = color only)
 )
 
 private val THEMES = listOf(
@@ -57,7 +56,13 @@ private val THEMES = listOf(
     KbTheme("Sunset",   "2B1810", "6B3A22", "4A2616", "7D4A30", "FFF1E6", "FF9F1C", "D98200")
 )
 
-// Picture ko bina kheenche poori keyboard par fit karta hai (center crop)
+// Delay choices used by every speed selector: 1..20 ms (step 1), then 30..300 ms (step 10)
+private val SPEEDS: List<Int> = (1..20).toList() + (30..300 step 10).toList()
+
+private fun nearestSpeedIndex(ms: Int): Int =
+    SPEEDS.indices.minByOrNull { Math.abs(SPEEDS[it] - ms) } ?: 0
+
+// Draws a picture over the whole keyboard without stretching it (center crop)
 private class CropDrawable(private val bmp: android.graphics.Bitmap, private val dim: Int = 0) : Drawable() {
     private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
     override fun draw(c: android.graphics.Canvas) {
@@ -73,7 +78,7 @@ private class CropDrawable(private val bmp: android.graphics.Bitmap, private val
             android.graphics.Rect(l.toInt(), t.toInt(), (l + sw).toInt(), (t + sh).toInt()),
             b, paint
         )
-        if (dim > 0) c.drawColor(Color.argb(dim, 0, 0, 0))   // text saaf dikhne ke liye halka andhera
+        if (dim > 0) c.drawColor(Color.argb(dim, 0, 0, 0))   // slight dark layer so text stays readable
     }
     override fun setAlpha(alpha: Int) { paint.alpha = alpha }
     override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
@@ -81,7 +86,7 @@ private class CropDrawable(private val bmp: android.graphics.Bitmap, private val
     override fun getOpacity(): Int = android.graphics.PixelFormat.OPAQUE
 }
 
-// Key ke beech me icon banata hai (gear, shift, delete, globe, smile)
+// Draws an icon in the middle of a key (gear, shift, delete, globe, smile)
 private class IconDrawable(private val kind: Int, private val color: Int, private val sizePx: Int) : Drawable() {
     private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val path = android.graphics.Path()
@@ -152,7 +157,7 @@ private class IconDrawable(private val kind: Int, private val color: Int, privat
     override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }
 
-// Key jis par icon bilkul beech me banta hai
+// A key that draws its icon exactly in the center
 private class IconTextView(ctx: Context) : TextView(ctx) {
     var icon: Drawable? = null
     override fun onDraw(canvas: android.graphics.Canvas) {
@@ -167,56 +172,66 @@ private class IconTextView(ctx: Context) : TextView(ctx) {
     }
 }
 
-// ---- Emoji ka data (category wise). Jo emoji phone na dikha sake, wo khud hat jate hain ----
-private val EMO_SMILEYS = "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 🤯 🤠 🥳 🥸 😎 🤓 🧐 😕 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 👹 👺 👻 👽 👾 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾 🙈 🙉 🙊 💋 💌 💘 💝 💖 💗 💓 💞 💕 💟 ❣️ 💔 ❤️ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 💯 💢 💥 💫 💦 💨 🕳️ 💣 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤"
-private val EMO_PEOPLE = "👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦿 🦵 🦶 👂 🦻 👃 🧠 🫀 🫁 🦷 🦴 👀 👁️ 👅 👄 👶 🧒 👦 👧 🧑 👱 👨 🧔 👩 🧓 👴 👵 🙍 🙎 🙅 🙆 💁 🙋 🧏 🙇 🤦 🤷 👮 🕵️ 💂 🥷 👷 🤴 👸 👳 👲 🧕 🤵 👰 🤰 🤱 👼 🎅 🤶 🦸 🦹 🧙 🧚 🧛 🧜 🧝 🧞 🧟 💆 💇 🚶 🧍 🧎 🏃 💃 🕺 🕴️ 👯 🧖 🧗 🤺 🏇 ⛷️ 🏂 🏌️ 🏄 🚣 🏊 ⛹️ 🏋️ 🚴 🚵 🤸 🤼 🤽 🤾 🤹 🧘 🛀 🛌 👭 👫 👬 💏 💑 👪 🗣️ 👤 👥 🫂 👣"
-private val EMO_ANIMALS = "🐵 🐒 🦍 🦧 🐶 🐕 🦮 🐩 🐺 🦊 🦝 🐱 🐈 🦁 🐯 🐅 🐆 🐴 🐎 🦄 🦓 🦌 🐮 🐂 🐃 🐄 🐷 🐖 🐗 🐽 🐏 🐑 🐐 🐪 🐫 🦙 🦒 🐘 🦏 🦛 🐭 🐁 🐀 🐹 🐰 🐇 🐿️ 🦔 🦇 🐻 🐨 🐼 🦥 🦦 🦨 🦘 🦡 🐾 🦃 🐔 🐓 🐣 🐤 🐥 🐦 🐧 🕊️ 🦅 🦆 🦢 🦉 🦩 🦚 🦜 🐸 🐊 🐢 🦎 🐍 🐲 🐉 🦕 🦖 🐳 🐋 🐬 🐟 🐠 🐡 🦈 🐙 🐚 🐌 🦋 🐛 🐜 🐝 🐞 🦗 🕷️ 🕸️ 🦂 🦟 🦠 💐 🌸 💮 🏵️ 🌹 🥀 🌺 🌻 🌼 🌷 🌱 🌲 🌳 🌴 🌵 🌾 🌿 ☘️ 🍀 🍁 🍂 🍃 🌍 🌎 🌏 🌑 🌒 🌓 🌔 🌕 🌖 🌗 🌘 🌙 🌚 🌛 🌜 ☀️ 🌝 🌞 ⭐ 🌟 🌠 ☁️ ⛅ ⛈️ 🌤️ 🌥️ 🌦️ 🌧️ 🌨️ 🌩️ 🌪️ 🌫️ 🌬️ 🌈 ☂️ ☔ ⚡ ❄️ ☃️ ⛄ ☄️ 🔥 💧 🌊"
-private val EMO_FOOD = "🍇 🍈 🍉 🍊 🍋 🍌 🍍 🥭 🍎 🍏 🍐 🍑 🍒 🍓 🥝 🍅 🥥 🥑 🍆 🥔 🥕 🌽 🌶️ 🥒 🥬 🥦 🧄 🧅 🍄 🥜 🌰 🍞 🥐 🥖 🥨 🥯 🥞 🧇 🧀 🍖 🍗 🥩 🥓 🍔 🍟 🍕 🌭 🥪 🌮 🌯 🥙 🧆 🥚 🍳 🥘 🍲 🥣 🥗 🍿 🧈 🧂 🥫 🍱 🍘 🍙 🍚 🍛 🍜 🍝 🍠 🍢 🍣 🍤 🍥 🥮 🍡 🥟 🥠 🥡 🦀 🦞 🦐 🦑 🦪 🍦 🍧 🍨 🍩 🍪 🎂 🍰 🧁 🥧 🍫 🍬 🍭 🍮 🍯 🍼 🥛 ☕ 🍵 🍶 🍾 🍷 🍸 🍹 🍺 🍻 🥂 🥃 🥤 🧃 🧉 🧊 🥢 🍽️ 🍴 🥄"
-private val EMO_ACTIVITY = "🎃 🎄 🎆 🎇 🧨 ✨ 🎈 🎉 🎊 🎋 🎍 🎎 🎏 🎐 🎑 🧧 🎀 🎁 🎗️ 🎟️ 🎫 🎖️ 🏆 🏅 🥇 🥈 🥉 ⚽ ⚾ 🥎 🏀 🏐 🏈 🏉 🎾 🥏 🎳 🏏 🏑 🏒 🥍 🏓 🏸 🥊 🥋 🥅 ⛳ ⛸️ 🎣 🤿 🎽 🎿 🛷 🥌 🎯 🪀 🪁 🎱 🔮 🧿 🎮 🕹️ 🎰 🎲 🧩 🧸 ♠️ ♥️ ♦️ ♣️ ♟️ 🃏 🀄 🎴 🎭 🖼️ 🎨 🧵 🧶"
-private val EMO_TRAVEL = "🌐 🗺️ 🗾 🧭 🏔️ ⛰️ 🌋 🗻 🏕️ 🏖️ 🏜️ 🏝️ 🏞️ 🏟️ 🏛️ 🏗️ 🧱 🏘️ 🏚️ 🏠 🏡 🏢 🏣 🏤 🏥 🏦 🏨 🏩 🏪 🏫 🏬 🏭 🏯 🏰 💒 🗼 🗽 ⛪ 🕌 🛕 🕍 ⛩️ 🕋 ⛲ ⛺ 🌁 🌃 🏙️ 🌄 🌅 🌆 🌇 🌉 ♨️ 🎠 🎡 🎢 💈 🎪 🚂 🚃 🚄 🚅 🚆 🚇 🚈 🚉 🚊 🚝 🚞 🚋 🚌 🚍 🚎 🚐 🚑 🚒 🚓 🚔 🚕 🚖 🚗 🚘 🚙 🛻 🚚 🚛 🚜 🏎️ 🏍️ 🛵 🦽 🦼 🛺 🚲 🛴 🛹 🚏 🛣️ 🛤️ 🛢️ ⛽ 🚨 🚥 🚦 🛑 🚧 ⚓ ⛵ 🛶 🚤 🛳️ ⛴️ 🛥️ 🚢 ✈️ 🛩️ 🛫 🛬 🪂 💺 🚁 🚟 🚠 🚡 🛰️ 🚀 🛸 🛎️ 🧳 ⌛ ⏳ ⌚ ⏰ ⏱️ ⏲️ 🕰️ 🕛 🕧 🕐 🕜 🕑 🕝 🕒 🕞 🕓 🕟 🕔 🕠 🕕 🕡 🕖 🕢 🕗 🕣 🕘 🕤 🕙 🕥 🕚 🕦"
-private val EMO_OBJECTS = "👓 🕶️ 🥽 🥼 🦺 👔 👕 👖 🧣 🧤 🧥 🧦 👗 👘 🥻 🩱 🩲 🩳 👙 👚 👛 👜 👝 🛍️ 🎒 👞 👟 🥾 🥿 👠 👡 🩰 👢 👑 👒 🎩 🎓 🧢 ⛑️ 📿 💄 💍 💎 🔇 🔈 🔉 🔊 📢 📣 📯 🔔 🔕 🎼 🎵 🎶 🎙️ 🎚️ 🎛️ 🎤 🎧 📻 🎷 🎸 🎹 🎺 🎻 🪕 🥁 📱 📲 ☎️ 📞 📟 📠 🔋 🔌 💻 🖥️ 🖨️ ⌨️ 🖱️ 🖲️ 💽 💾 💿 📀 🧮 🎥 🎞️ 📽️ 🎬 📺 📷 📸 📹 📼 🔍 🔎 🕯️ 💡 🔦 🏮 🪔 📔 📕 📖 📗 📘 📙 📚 📓 📒 📃 📜 📄 📰 🗞️ 📑 🔖 🏷️ 💰 💴 💵 💶 💷 💸 💳 🧾 💹 ✉️ 📧 📨 📩 📤 📥 📦 📫 📪 📬 📭 📮 🗳️ ✏️ ✒️ 🖋️ 🖊️ 🖌️ 🖍️ 📝 💼 📁 📂 🗂️ 📅 📆 🗒️ 🗓️ 📇 📈 📉 📊 📋 📌 📍 📎 🖇️ 📏 📐 ✂️ 🗃️ 🗄️ 🗑️ 🔒 🔓 🔏 🔐 🔑 🗝️ 🔨 🪓 ⛏️ ⚒️ 🛠️ 🗡️ ⚔️ 🔫 🏹 🛡️ 🔧 🔩 ⚙️ 🗜️ ⚖️ 🦯 🔗 ⛓️ 🧰 🧲 ⚗️ 🧪 🧫 🧬 🔬 🔭 📡 💉 🩸 💊 🩹 🩺 🚪 🛏️ 🛋️ 🪑 🚽 🚿 🛁 🪒 🧴 🧷 🧹 🧺 🧻 🧼 🧽 🧯 🛒 🚬 ⚰️ ⚱️ 🗿"
-private val EMO_SYMBOLS = "🏧 🚮 🚰 ♿ 🚹 🚺 🚻 🚼 🚾 🛂 🛃 🛄 🛅 ⚠️ 🚸 ⛔ 🚫 🚳 🚭 🚯 🚱 🚷 📵 🔞 ☢️ ☣️ ⬆️ ↗️ ➡️ ↘️ ⬇️ ↙️ ⬅️ ↖️ ↕️ ↔️ ↩️ ↪️ ⤴️ ⤵️ 🔃 🔄 🔙 🔚 🔛 🔜 🔝 🛐 ⚛️ 🕉️ ✡️ ☸️ ☯️ ✝️ ☦️ ☪️ ☮️ 🕎 🔯 ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ ⛎ 🔀 🔁 🔂 ▶️ ⏩ ⏭️ ⏯️ ◀️ ⏪ ⏮️ 🔼 ⏫ 🔽 ⏬ ⏸️ ⏹️ ⏺️ ⏏️ 🎦 🔅 🔆 📶 📳 📴 ♀️ ♂️ ⚧️ ✖️ ➕ ➖ ➗ ♾️ ‼️ ⁉️ ❓ ❔ ❕ ❗ 〰️ 💱 💲 ⚕️ ♻️ ⚜️ 🔱 📛 🔰 ⭕ ✅ ☑️ ✔️ ❌ ❎ ➰ ➿ 〽️ ✳️ ✴️ ❇️ ©️ ®️ ™️ #️⃣ *️⃣ 0️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 🔠 🔡 🔢 🔣 🔤 🅰️ 🆎 🅱️ 🆑 🆒 🆓 ℹ️ 🆔 Ⓜ️ 🆕 🆖 🅾️ 🆗 🅿️ 🆘 🆙 🆚 🈁 🈂️ 🔴 🟠 🟡 🟢 🔵 🟣 🟤 ⚫ ⚪ 🟥 🟧 🟨 🟩 🟦 🟪 🟫 ⬛ ⬜ ◼️ ◻️ ◾ ◽ ▪️ ▫️ 🔶 🔷 🔸 🔹 🔺 🔻 💠 🔘 🔳 🔲"
-private val EMO_FLAGS_EXTRA = "🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🏴‍☠️"
-private val FLAG_CODES = "PK IN AF AX AL DZ AS AD AO AI AQ AG AR AM AW AU AT AZ BS BH BD BB BY BE BZ BJ BM BT BO BA BW BR IO VG BN BG BF BI KH CM CA CV BQ KY CF TD CL CN CX CC CO KM CG CD CK CR CI HR CU CW CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FK FO FJ FI FR GF PF TF GA GM GE DE GH GI GR GL GD GP GU GT GG GN GW GY HT HN HK HU IS ID IR IQ IE IM IL IT JM JP JE JO KZ KE KI XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MQ MR MU YT MX FM MD MC MN ME MS MA MZ MM NA NR NP NL NC NZ NI NE NG NU NF KP MK MP NO OM PW PS PA PG PY PE PH PN PL PT PR QA RE RO RU RW WS SM ST SA SN RS SC SL SG SX SK SI SB SO ZA GS KR SS ES LK BL SH KN LC MF PM VC SD SR SJ SE CH SY TW TJ TZ TH TL TG TK TO TT TN TR TM TC TV UM VI UG UA AE GB US UY UZ VU VA VE VN WF EH YE ZM ZW"
-
-private fun flagOf(cc: String): String {
-    val a = 0x1F1E6 + (cc[0] - 'A')
-    val b = 0x1F1E6 + (cc[1] - 'A')
-    return String(Character.toChars(a)) + String(Character.toChars(b))
+// Round ON/OFF switch used in the settings menu
+private class PillSwitch(ctx: Context) : View(ctx) {
+    var on: Boolean = false
+        set(v) { field = v; invalidate() }
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(c: android.graphics.Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        p.color = if (on) Color.parseColor("#2EE89A") else Color.parseColor("#3A3F49")
+        c.drawRoundRect(0f, 0f, w, h, h / 2f, h / 2f, p)
+        p.color = Color.WHITE
+        val r = h / 2f - 3f * resources.displayMetrics.density
+        c.drawCircle(if (on) w - h / 2f else h / 2f, h / 2f, r, p)
+    }
 }
 
-private fun emojiRawLists(): List<List<String>> {
-    fun words(s: String): List<String> = s.split(" ").filter { it.isNotEmpty() }
-    val flags = words(EMO_FLAGS_EXTRA) + words(FLAG_CODES).map { flagOf(it) }
-    return listOf(
-        words(EMO_SMILEYS), words(EMO_PEOPLE), words(EMO_ANIMALS), words(EMO_FOOD),
-        words(EMO_ACTIVITY), words(EMO_TRAVEL), words(EMO_OBJECTS), words(EMO_SYMBOLS), flags
-    )
-}
+// >>>>>>>>>> PASTE YOUR EXISTING EMOJI DATA BLOCK HERE (unchanged) <<<<<<<<<<
+// From your old file: everything from  private val EMO_SMILEYS = ...
+// down to the end of  private fun emojiRawLists() { ... }
+// (EMO_* strings, FLAG_CODES, flagOf(), emojiRawLists())
+// >>>>>>>>>> END OF EMOJI DATA BLOCK <<<<<<<<<<
 
 class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var KEY_H = 52      // key height (dp)
     private val V_MARGIN = 3    // vertical gap (dp)
     private val H_MARGIN = 1    // horizontal gap (dp)
     private val STRIP_H = 46    // suggestions strip height (dp)
-    private var SHOW_PREVIEW = false   // app ke icon wali settings se "Key popup" ON/OFF
+    private var SHOW_PREVIEW = false   // "Key popup" ON/OFF from the app settings
 
-    // ---- Naye settings (app ke icon wale screen se, SharedPreferences "kb") ----
-    private var pVibrate = false        // key dabane par vibration
-    private var pVibrateMs = 15         // vibration ki taqat (5 se 50 ms)
-    private var pSound = false          // key dabane ki awaaz
-    private var pAutoCap = true         // sentence ka pehla akshar apne aap bada
-    private var pDoubleSpace = true     // double space par full stop
-    private var pNumberRow = false      // letters ke upar number row
+    // ---- Settings from the app screen (SharedPreferences "kb") ----
+    private var pVibrate = false        // vibrate on key press
+    private var pVibrateMs = 15         // vibration strength (5 to 50 ms)
+    private var pSound = false          // key press sound
+    private var pAutoCap = true         // capitalize first letter of a sentence
+    private var pDoubleSpace = true     // double space inserts a full stop
+    private var pNumberRow = false      // number row above the letters
     private var builtNumberRow = false
     private var vibrator: Vibrator? = null
 
-    // true = send se pehle ke faltu kaam (flush, suggestions) band. Sliders ki delay alag se chalti hai.
+    // ---- Menu features ----
+    private var pNumsOn = false         // Auto Nums
+    private var pNumsN = 4              // digits before auto send (1 to 8)
+    private var pNumsMs = 1             // delay after the digits (ms)
+    private var pAlphaOn = false        // Auto Alpha
+    private var pAlphaN = 4             // letters before auto send (1 to 8)
+    private var pAlphaMs = 1            // delay after the letters (ms)
+    private var pWordsOn = false        // Auto Words
+    private var pIphone = true          // iPhone drop: true = bottom key sends, false = it is Enter
+    private var pNewKb = false          // New Keyboard (numeric layout)
+    private var builtIphone = true
+    private var builtNewKb = false
+    private var menuSub = 0             // 0 = main menu, 1 nums, 2 alpha, 3 words, 4 speed, 5 keyboard settings
+    private var awBuf = ""              // letters typed since the last space (for Auto Words)
+
+    // true = skip extra work (flush, suggestions) before send.
     private val FORCE_FAST = true
 
-    // true = alphabet dabate hi usi pal send (accessibility se button dhoondne ka wait nahi).
-    // Text commit aur send ek hi InputConnection se jate hain, isliye send hamesha text ke baad hi chalta hai.
-    // Agar kisi app me Enter se nayi line ban jaye to us app ke liye false karein.
+    // true = send immediately when the count is reached (no waiting to find the button via accessibility).
+    // Text commit and send use the same InputConnection, so send always runs after the text.
+    // If Enter creates a new line in some app, set this to false for that app.
     private val DIRECT_SEND = true
 
     // ---- Theme colors ----
@@ -230,6 +245,14 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private lateinit var dSpecial: Drawable
     private lateinit var dBlue: Drawable
     private lateinit var dShiftOn: Drawable
+
+    // ---- Menu colors ----
+    private val M_BG = Color.parseColor("#12151B")
+    private val M_CARD = Color.parseColor("#1D2129")
+    private val M_CARD2 = Color.parseColor("#2A2F3A")
+    private val M_GREEN = Color.parseColor("#2EE89A")
+    private val M_MUTED = Color.parseColor("#8A93A3")
+    private val MP = LinearLayout.LayoutParams.MATCH_PARENT
 
     private var shiftState = 0
     private var page = 0
@@ -261,30 +284,30 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     private fun sp() = getSharedPreferences("kb", Context.MODE_PRIVATE)
 
-    // Send position (har app ke liye alag save hota hai)
+    // Refresh callbacks for the settings page
     private val posRefresh = ArrayList<() -> Unit>()
     private fun pkgKey(base: String): String =
         base + "_" + (currentInputEditorInfo?.packageName ?: "")
 
-    // ---- Is app ki settings memory me (taake send par disk na padhna pade) ----
+    // ---- Settings of the current app kept in memory (so send never reads the disk) ----
     private var cAuto = false
-    private var cLetterN = 0       // itne alphabets type hote hi auto send (0 = band)
-    private var cDigitN = 0        // itne digits type hote hi auto send (0 = band)
-    @Volatile private var cSendHow = 0   // sirf andar ka auto-learning (0 = auto, 1 = button, 2 = enter)
+    private var cLetterN = 0       // auto send after this many letters (0 = off)
+    private var cDigitN = 0        // auto send after this many digits (0 = off)
+    @Volatile private var cSendHow = 0   // internal auto-learning only (0 = auto, 1 = button, 2 = enter)
     private var letterCount = 0
     private var digitCount = 0
 
-    // ---- Auto Click Spot (gol icon): sab apps ke liye ek hi jagah ----
+    // ---- Auto Click Spot (round icon): one position for all apps ----
     private var spotOn = false
-    private var spotMs = 0         // 0 se 300 ms: send trigger ke kitni der baad spot par tap hoga
+    private var spotMs = 0         // delay between the send trigger and the tap on the spot
 
-    @Volatile private var typeSeq = 0          // har type/delete par badhta hai
+    @Volatile private var typeSeq = 0          // increases on every type/delete
     @Volatile private var fingersDown = 0
     @Volatile private var lastTouchAt = 0L
     private var spotJobActive = false
     private var spotJobStamp = 0L
     private var spotWant = false
-    private var spotExplicit = false     // Send key dabayi: ungli uthte hi bina extra wait ke tap
+    private var spotExplicit = false     // Send key pressed: tap right away without extra waiting
     private val spotPoll = Runnable { spotStep() }
     private var spotWaitSince = 0L
 
@@ -299,13 +322,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     private fun loadAppPrefs() {
         val p = sp()
-        cLetterN = p.getInt(pkgKey("cnt_letters"), 0).coerceIn(0, 8)
-        cDigitN = p.getInt(pkgKey("cnt_digits"), 0).coerceIn(0, 8)
         cAuto = p.getBoolean(pkgKey("auto_send"), false)
         cSendHow = p.getInt(pkgKey("send_how"), 0).coerceIn(0, 2)
         spotOn = p.getBoolean("spot_on", false)
         spotMs = p.getInt("spot_ms2", 0).coerceIn(0, 300)
-        // ---- app ke icon wale screen ki settings ----
+        // ---- app screen settings ----
         pVibrate = p.getBoolean("vibrate", false)
         pVibrateMs = p.getInt("vibrate_ms", 15).coerceIn(5, 50)
         pSound = p.getBoolean("sound", false)
@@ -313,9 +334,21 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         pAutoCap = p.getBoolean("auto_cap", true)
         pDoubleSpace = p.getBoolean("double_space", true)
         pNumberRow = p.getBoolean("number_row", false)
+        // ---- menu features ----
+        pNumsOn = p.getBoolean("nums_on", false)
+        pNumsN = p.getInt("nums_n", 4).coerceIn(1, 8)
+        pNumsMs = p.getInt("nums_ms", 1).coerceIn(1, 300)
+        pAlphaOn = p.getBoolean("alpha_on", false)
+        pAlphaN = p.getInt("alpha_n", 4).coerceIn(1, 8)
+        pAlphaMs = p.getInt("alpha_ms", 1).coerceIn(1, 300)
+        pWordsOn = p.getBoolean("words_on", false)
+        pIphone = p.getBoolean("iphone_drop", true)
+        pNewKb = p.getBoolean("new_kb", false)
+        cLetterN = if (pAlphaOn) pAlphaN else 0
+        cDigitN = if (pNumsOn) pNumsN else 0
     }
 
-    // Key dabane par vibration / awaaz (sirf tab jab app me ON ho)
+    // Vibration / sound on key press (only when enabled in the app)
     @Suppress("DEPRECATION")
     private fun keyFeedback() {
         if (pVibrate) {
@@ -339,17 +372,20 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
     }
 
-    // ---- Auto send (type hote hi / X ms me khud send) ----
-    private var autoSendMs = 0            // 0 se 300 ms (0 = turant)
+    // ---- Speed Based auto send (sends X ms after typing) ----
+    private var autoSendMs = 0            // 0 to 300 ms (0 = immediately)
     private var pendingText = false
     private fun autoSendOn(): Boolean = cAuto
     private val autoSendRunnable = Runnable {
         if (pendingText && autoSendOn()) sendMessage()
     }
+    // Used by Auto Nums / Auto Alpha once their count is reached
+    private val countRunnable = Runnable { sendMessage() }
     private fun cancelAutoSend() {
         mainHandler.removeCallbacks(autoSendRunnable)
+        mainHandler.removeCallbacks(countRunnable)
     }
-    // Delay 0 ho to handler ka ek chakkar bhi nahi, seedha usi waqt send
+    // With delay 0 there is no handler hop, it sends right away
     private fun scheduleAutoSend() {
         mainHandler.removeCallbacks(autoSendRunnable)
         if (pendingText && autoSendOn()) {
@@ -370,7 +406,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     @Volatile private var lastLocalWord = ""
     @Volatile private var lastLocal: List<String> = emptyList()
     private val bg = java.util.concurrent.Executors.newSingleThreadExecutor()
-    // Send ka alag thread (suggestions ke kaam se na takraye)
+    // Separate threads for send (so it never waits behind suggestions)
     private val sendExec = java.util.concurrent.Executors.newCachedThreadPool()
 
     private fun loadWords() {
@@ -378,7 +414,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         loadingWords = true
         Thread {
             try {
-                // Dictionary background me, send/touch ko kabhi na rokay
+                // Dictionary loads in the background and never blocks send/touch
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
                 Thread.sleep(250)
                 val list = ArrayList<String>(450000)
@@ -436,7 +472,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         (v * resources.displayMetrics.density).toInt()
     private fun hexColor(hex: String): Int = Color.parseColor("#$hex")
 
-    // Settings page khule to uska background picture (res/drawable/settings_bg.jpg), warna theme ka rang
+    // Settings page background: picture (res/drawable/settings_bg.jpg) if present, otherwise the theme color
     private var bgKey = "#"
     private val bmpCache = HashMap<String, android.graphics.Bitmap>()
     private fun loadBmp(name: String): android.graphics.Bitmap? {
@@ -495,7 +531,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 trackTouch(ev)
                 val handled = super.dispatchTouchEvent(ev)
                 val a = ev.actionMasked
-                // Key dabane par vibration / awaaz (key ka kaam pehle, feedback uske baad)
+                // Vibration / sound on key press (the key does its work first, feedback after)
                 if ((a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_POINTER_DOWN) && page != 3) keyFeedback()
                 return handled
             }
@@ -517,7 +553,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         return root
     }
 
-    // ---- Lock: unlock hone tak keyboard type nahi karta (apni app me code daalne ke liye keyboard chalta hai) ----
+    // ---- Lock: the keyboard does not type until unlocked (it still works inside our own app to enter the code) ----
     private var builtLocked = false
 
     private fun isLocked(): Boolean =
@@ -532,7 +568,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             LinearLayout.LayoutParams.MATCH_PARENT, 4 * rowH + dp(STRIP_H)
         )
         val msg = TextView(this)
-        msg.text = "Keyboard locked 🔒\n6r Keyboard app kholkar code daalein"
+        msg.text = "Keyboard locked 🔒\nOpen the 6r Keyboard app and enter the code"
         msg.textSize = 17f
         msg.setTextColor(C_TEXT)
         msg.gravity = Gravity.CENTER
@@ -550,7 +586,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             b.setOnClickListener { action() }
             box.addView(b)
         }
-        btn("App kholein", true) {
+        btn("Open app", true) {
             try {
                 val i = android.content.Intent(this, MainActivity::class.java)
                 i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -558,7 +594,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             } catch (e: Exception) {
             }
         }
-        btn("Dusra keyboard", false) { switchNextKeyboard() }
+        btn("Other keyboard", false) { switchNextKeyboard() }
         return box
     }
 
@@ -587,7 +623,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val n = buildNumbers()
         lettersView = l
         numbersView = n
-        // Emoji aur Settings page tab banenge jab pehli baar khulenge (keyboard jaldi khulta hai)
+        // Emoji and Settings pages are built when first opened (keeps the keyboard quick to open)
         emojiView = null
         settingsView = null
         root.addView(l)
@@ -599,27 +635,29 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         loadAppPrefs()
-        // Lock ki halat badli (unlock hua ya block hua) to keyboard naye sire se banta hai
+        // Lock state changed (unlocked or blocked): rebuild the keyboard
         if (::root.isInitialized && isLocked() != builtLocked) build()
-        // App ke icon wale screen me theme / height / number row badla ho to keyboard naye sire se banta hai
+        // Theme / height / number row / iPhone drop / New Keyboard changed: rebuild the keyboard
         if (::root.isInitialized && lettersView != null) {
             val pp = sp()
             val newH = pp.getInt("key_h", 52)
             val newT = pp.getInt("theme", 0).coerceIn(0, THEMES.size - 1)
-            if (newH != KEY_H || newT != curTheme || pNumberRow != builtNumberRow) {
+            if (newH != KEY_H || newT != curTheme || pNumberRow != builtNumberRow ||
+                pIphone != builtIphone || pNewKb != builtNewKb) {
                 KEY_H = newH
                 applyTheme(newT)
                 build()
             }
         }
-        // Naya text box ho tabhi sab reset. Restart (jaise send ke baad) par ginti, timer, page nahi chhedte.
+        // Only a brand new text box resets everything. A restart (e.g. after send) keeps counts, timers and page.
         if (!restarting) {
             currentWord = ""
+            awBuf = ""
             pendingText = false
             letterCount = 0
             digitCount = 0
             cancelAutoSend()
-            // App se text padhne (blocking) ki jagah EditorInfo se cursor position lete hain
+            // Use the cursor position from EditorInfo instead of reading text from the app (blocking)
             shiftState = if (pAutoCap && (info?.initialSelStart ?: 0) <= 0) 1 else 0
             val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
             page = if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) 1 else 0
@@ -635,15 +673,15 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         hidePreview()
-        // Sirf asli band hone par timer/pending saaf. Send ke baad app sirf input "restart" kare
-        // to pending auto send ko mat mitao
+        // Only a real close clears timers/pending text. After send an app may just "restart" the input,
+        // and the pending auto send must not be wiped then.
         if (finishingInput) {
             pendingText = false
             spotWant = false
             spotJobActive = false
             mainHandler.removeCallbacksAndMessages(null)
         }
-        // Keyboard band hote hi spot lock (drag band), taake tap seedha neeche pahunche
+        // When the keyboard closes, lock the spot (no dragging) so taps go straight through
         SendAccessibilityService.instance?.let {
             it.setSpotEditable(false)
             if (spotOn) hideSpotIcon(it)
@@ -678,16 +716,16 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         syncSpot()
     }
 
-    // Spot dikhana/chhupana. Settings page khuli ho tabhi drag ho sakta hai
+    // Show/hide the spot. It can only be dragged while the settings page is open
     private fun syncSpot() {
         val svc = SendAccessibilityService.instance ?: return
         svc.setSpotVisible(spotOn)
         svc.setSpotEditable(spotOn && page == 3)
-        // Settings band (page 3 nahi) to icon nazar nahi aata, par apni jagah par rehta hai aur tap wahin lagta hai
+        // Settings closed: the icon is invisible but stays where it is, and the tap lands there
         if (spotOn && page != 3) hideSpotIcon(svc)
     }
 
-    // Icon ko poori tarah transparent karta hai (view hataya nahi jata, isliye tap ki jagah wahi rehti hai)
+    // Makes the icon fully transparent (the view stays, so the tap position stays the same)
     private fun hideSpotIcon(svc: SendAccessibilityService) {
         try {
             val f = svc.javaClass.getDeclaredField("spotView")
@@ -729,9 +767,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         gear.setOnClickListener {
             cancelAutoSend()
             loadAppPrefs()
-            page = 3
-            showPage()
-            posRefresh.forEach { it() }
+            openMenu(0)
         }
         row.addView(gear)
         for (i in 0 until 3) {
@@ -768,7 +804,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         if (lastSuggestions.isNotEmpty()) updateSuggestions(emptyList())
     }
 
-    // Suggestions ki list: pehle dictionary ke words (prefix), phir spell checker ke. Kam hon to typed word aakhir me
+    // Suggestion list: dictionary words (prefix) first, then spell checker. If there are few, the typed word goes last
     private fun buildSugList(word: String, local: List<String>, spell: List<String>): List<String> {
         val m = (local.take(2) + spell + local).distinct().filter { it != word }.take(3)
         return when {
@@ -778,31 +814,38 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
     }
 
-    // Dictionary ki binary search bahut tez hai, isliye seedha usi waqt suggestions aate hain
+    // The dictionary binary search is very fast, so suggestions appear instantly
     private fun requestSuggestions() {
         val word = currentWord
         val res = localSuggest(word)
         lastLocalWord = word
         lastLocal = res
         updateSuggestions(buildSugList(word, res, emptyList()))
-        // Auto send ON ho to spell checker ka extra kaam nahi (send ko jaldi chalne do)
+        // With auto send ON skip the spell checker (let send run quickly)
         if (autoSendOn()) return
         mainHandler.removeCallbacks(suggestRunnable)
         mainHandler.postDelayed(suggestRunnable, 80)
     }
-    // Alphabets / digits ki set ki hui ginti poori hote hi seedha send
+    // Once the chosen number of letters / digits is typed, send after the configured delay
     private fun checkCountSend() {
         val byLetters = cLetterN > 0 && letterCount >= cLetterN
         val byDigits = cDigitN > 0 && digitCount >= cDigitN
-        if (byLetters || byDigits) sendMessage()
+        if (byLetters || byDigits) {
+            val ms = if (byLetters) pAlphaMs else pNumsMs
+            mainHandler.removeCallbacks(countRunnable)
+            mainHandler.postDelayed(countRunnable, ms.toLong())
+        }
     }
     private fun pick(w: String) {
         typeSeq++
         val ic = currentInputConnection ?: return
-        ic.deleteSurroundingText(currentWord.length, 0)
+        val shortcut = pWordsOn && awBuf.isNotEmpty() && AutoWords.MAP[awBuf] == w
+        val del = if (shortcut) awBuf.length else currentWord.length
+        ic.deleteSurroundingText(del, 0)
         ic.commitText("$w ", 1)
-        letterCount = (letterCount - currentWord.count { it.isLetter() }).coerceAtLeast(0) + w.count { it.isLetter() }
+        letterCount = (letterCount - del).coerceAtLeast(0) + w.count { it.isLetter() }
         currentWord = ""
+        awBuf = ""
         pendingText = true
         clearSuggestions()
         checkCountSend()
@@ -825,7 +868,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
-        // Number row (app ke icon wali settings se ON ho to letters ke upar 1 2 3 ... 0)
+        builtIphone = pIphone
+        builtNewKb = pNewKb
+        // Number row (when ON in the app settings: 1 2 3 ... 0 above the letters)
         builtNumberRow = pNumberRow
         if (pNumberRow) {
             box.addView(makeRow { r ->
@@ -876,15 +921,15 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             val space = styledKey("space", 3.2f, false, 16f)
             onPress(space) { spaceAction() }
             r.addView(space)
-            r.addView(charKey(".", 0.9f))      // space ke side me dot (.)
+            r.addView(charKey(".", 0.9f))      // dot (.) next to space
             r.addView(sendKey(2.4f))
         })
         return box
     }
 
-    // Send key: touch DOWN par hi chal jata hai (sab se fast)
+    // Bottom action key. iPhone drop ON: "send" (sends on touch DOWN, fastest). OFF: plain "enter".
     private fun sendKey(weight: Float): TextView {
-        val t = styledKey("send", weight, true, 16f)
+        val t = styledKey(if (pIphone) "send" else "enter", weight, true, 16f)
         t.background = dr(dBlue)
         t.setTextColor(Color.WHITE)
         var lastDown = 0L
@@ -893,9 +938,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                     v.isPressed = true
                     val now = SystemClock.uptimeMillis()
-                    if (now - lastDown > 40) {   // ek touch par ek hi baar
+                    if (now - lastDown > 40) {   // one action per touch
                         lastDown = now
-                        sendMessage(0L)
+                        if (pIphone) sendMessage(0L) else enterAction()
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_UP -> {
@@ -906,7 +951,21 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         return t
     }
+
+    // Plain Enter key (new line / the app's own action), used when iPhone drop is OFF
+    private fun enterAction() {
+        cancelAutoSend()
+        typeSeq++
+        val ic = currentInputConnection ?: return
+        pressEnter(ic)
+        pendingText = false
+        awBuf = ""
+        currentWord = ""
+        clearSuggestions()
+    }
+
     private fun buildNumbers(): LinearLayout {
+        if (pNewKb) return buildNewNumbers()
         val main = LinearLayout(this)
         main.orientation = LinearLayout.HORIZONTAL
         val left = LinearLayout(this)
@@ -940,6 +999,52 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         main.addView(right)
         return main
     }
+
+    // New Keyboard: numeric layout  [@ # ABC -] | [1-9, . 0 space] | [delete , Send(tall)]
+    private fun buildNewNumbers(): LinearLayout {
+        val rowH = dp(KEY_H + 2 * V_MARGIN)
+        val main = LinearLayout(this)
+        main.orientation = LinearLayout.HORIZONTAL
+        fun col(w: Float): LinearLayout {
+            val c = LinearLayout(this)
+            c.orientation = LinearLayout.VERTICAL
+            c.layoutParams = LinearLayout.LayoutParams(0, 4 * rowH, w)
+            return c
+        }
+        fun cell(t: TextView, rows: Int = 1): TextView {
+            t.layoutParams = LinearLayout.LayoutParams(MP, rowH * rows)
+            return t
+        }
+        val left = col(1f)
+        val mid = col(3f)
+        val right = col(1f)
+
+        left.addView(cell(charKey("@")))
+        left.addView(cell(charKey("#")))
+        left.addView(cell(actionKey("ABC", 1f) { page = 0; showPage() }))
+        left.addView(cell(charKey("-")))
+
+        for (chars in listOf("123", "456", "789")) {
+            mid.addView(makeRow { r -> for (c in chars) r.addView(charKey(c.toString())) })
+        }
+        mid.addView(makeRow { r ->
+            r.addView(charKey("."))
+            r.addView(charKey("0"))
+            val numSpace = styledKey("space", 1f, false, 16f)
+            onPress(numSpace) { spaceAction() }
+            r.addView(numSpace)
+        })
+
+        right.addView(cell(deleteKey(1f)))
+        right.addView(cell(charKey(",")))
+        right.addView(cell(sendKey(1f), 2))
+
+        main.addView(left)
+        main.addView(mid)
+        main.addView(right)
+        return main
+    }
+
     private fun changeHeight(newH: Int) {
         KEY_H = newH.coerceIn(30, 80)
         sp().edit().putInt("key_h", KEY_H).apply()
@@ -965,6 +1070,192 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         tv.setOnClickListener { changeTheme(i) }
         return tv
     }
+
+    // ================= Settings menu (dark card design) =================
+
+    // Opens the menu on the given sub page (0 = main menu)
+    private fun openMenu(sub: Int) {
+        menuSub = sub
+        posRefresh.clear()
+        settingsView?.let { root.removeView(it) }
+        settingsView = null
+        page = 3
+        showPage()
+    }
+
+    // Rebuilds the whole keyboard (needed when the layout changes) and stays in the menu
+    private fun rebuildKeepMenu() {
+        build()
+        page = 3
+        showPage()
+    }
+
+    private fun menuTitle(text: String): TextView {
+        val tv = TextView(this)
+        tv.text = text
+        tv.textSize = 16f
+        tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        tv.letterSpacing = 0.18f
+        tv.setTextColor(M_GREEN)
+        tv.setPadding(dp(6), dp(6), 0, dp(6))
+        tv.layoutParams = LinearLayout.LayoutParams(MP, LinearLayout.LayoutParams.WRAP_CONTENT)
+        return tv
+    }
+
+    private fun menuLabel(text: String): TextView {
+        val tv = TextView(this)
+        tv.text = text
+        tv.textSize = 13f
+        tv.setTextColor(M_MUTED)
+        tv.setPadding(dp(6), dp(8), 0, dp(2))
+        tv.layoutParams = LinearLayout.LayoutParams(MP, LinearLayout.LayoutParams.WRAP_CONTENT)
+        return tv
+    }
+
+    private fun menuNote(text: String): TextView {
+        val tv = menuLabel(text)
+        tv.textSize = 12f
+        return tv
+    }
+
+    private fun menuButton(text: String, green: Boolean, action: () -> Unit): TextView {
+        val tv = TextView(this)
+        tv.text = text
+        tv.textSize = 16f
+        tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        tv.gravity = Gravity.CENTER
+        tv.setTextColor(if (green) Color.parseColor("#0B1F16") else Color.WHITE)
+        tv.background = roundRect(if (green) M_GREEN else M_CARD, 14)
+        val lp = LinearLayout.LayoutParams(MP, dp(46))
+        lp.setMargins(0, dp(4), 0, dp(4))
+        tv.layoutParams = lp
+        tv.setOnClickListener { action() }
+        return tv
+    }
+
+    // One card row: label + optional ON/OFF switch + optional arrow (>) button
+    private fun menuRow(
+        label: String, on: Boolean?, onToggle: ((Boolean) -> Unit)?, onArrow: (() -> Unit)?
+    ): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.background = roundRect(M_CARD, 14)
+        row.setPadding(dp(14), 0, dp(8), 0)
+        val lp = LinearLayout.LayoutParams(MP, dp(46))
+        lp.setMargins(0, dp(4), 0, dp(4))
+        row.layoutParams = lp
+        val tv = TextView(this)
+        tv.text = label
+        tv.textSize = 16f
+        tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        tv.setTextColor(Color.WHITE)
+        tv.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        row.addView(tv)
+        if (on != null) {
+            val sw = PillSwitch(this)
+            sw.on = on
+            sw.layoutParams = LinearLayout.LayoutParams(dp(46), dp(26))
+            sw.setOnClickListener {
+                sw.on = !sw.on
+                onToggle?.invoke(sw.on)
+            }
+            row.addView(sw)
+        }
+        if (onArrow != null) {
+            val ar = TextView(this)
+            ar.text = "›"
+            ar.textSize = 22f
+            ar.gravity = Gravity.CENTER
+            ar.setTextColor(Color.WHITE)
+            ar.background = roundRect(M_CARD2, 10)
+            val alp = LinearLayout.LayoutParams(dp(40), dp(34))
+            alp.setMargins(dp(8), 0, 0, 0)
+            ar.layoutParams = alp
+            ar.setOnClickListener { onArrow() }
+            row.addView(ar)
+        }
+        return row
+    }
+
+    // [-]  value  [+] selector
+    private fun stepperRow(
+        box: LinearLayout, title: String, valueText: () -> String, onDown: () -> Unit, onUp: () -> Unit
+    ) {
+        box.addView(menuLabel(title))
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.background = roundRect(M_CARD, 14)
+        val lp = LinearLayout.LayoutParams(MP, dp(48))
+        lp.setMargins(0, dp(2), 0, dp(4))
+        row.layoutParams = lp
+        val value = TextView(this)
+        value.text = valueText()
+        value.textSize = 20f
+        value.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        value.setTextColor(Color.WHITE)
+        value.gravity = Gravity.CENTER
+        value.layoutParams = LinearLayout.LayoutParams(0, MP, 1f)
+        fun stepBtn(label: String, act: () -> Unit): TextView {
+            val b = TextView(this)
+            b.text = label
+            b.textSize = 22f
+            b.gravity = Gravity.CENTER
+            b.setTextColor(M_GREEN)
+            b.layoutParams = LinearLayout.LayoutParams(dp(64), MP)
+            b.setOnClickListener { act(); value.text = valueText() }
+            return b
+        }
+        row.addView(stepBtn("▼") { onDown() })
+        row.addView(value)
+        row.addView(stepBtn("▲") { onUp() })
+        box.addView(row)
+    }
+
+    // Delay selector: 1..20 ms (step 1), then 30..300 ms (step 10)
+    private fun speedStepper(box: LinearLayout, title: String, cur: Int, save: (Int) -> Unit) {
+        var idx = nearestSpeedIndex(cur)
+        stepperRow(box, title, { "${SPEEDS[idx]} ms" },
+            { if (idx > 0) { idx--; save(SPEEDS[idx]) } },
+            { if (idx < SPEEDS.size - 1) { idx++; save(SPEEDS[idx]) } })
+    }
+
+    // Count selector 1..8
+    private fun countStepper(box: LinearLayout, title: String, cur: Int, save: (Int) -> Unit) {
+        var n = cur.coerceIn(1, 8)
+        stepperRow(box, title, { "$n" },
+            { if (n > 1) { n--; save(n) } },
+            { if (n < 8) { n++; save(n) } })
+    }
+
+    private fun putBool(key: String, v: Boolean) {
+        sp().edit().putBoolean(key, v).apply()
+        loadAppPrefs()
+    }
+    private fun putInt(key: String, v: Int) {
+        sp().edit().putInt(key, v).apply()
+        loadAppPrefs()
+    }
+
+    private fun toggleSpot(newVal: Boolean) {
+        if (newVal && SendAccessibilityService.instance == null) {
+            Toast.makeText(this, "Turn on the Accessibility service first", Toast.LENGTH_LONG).show()
+        }
+        sp().edit().putBoolean("spot_on", newVal).apply()
+        spotOn = newVal
+        syncSpot()
+    }
+
+    private fun setSendPosition() {
+        if (SendAccessibilityService.instance == null) {
+            Toast.makeText(this, "Turn on the Accessibility service first", Toast.LENGTH_LONG).show()
+            return
+        }
+        toggleSpot(true)
+        Toast.makeText(this, "Drag the circle onto the Send button, then tap Close", Toast.LENGTH_LONG).show()
+    }
+
     private fun buildSettings(): LinearLayout {
         val outer = LinearLayout(this)
         outer.orientation = LinearLayout.VERTICAL
@@ -973,282 +1264,126 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = false
-        scroll.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(4 * (KEY_H + 2 * V_MARGIN))
-        )
+        scroll.background = roundRect(M_BG, 18)
+        scroll.layoutParams = LinearLayout.LayoutParams(MP, 4 * rowH)
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(10), dp(6), dp(10), dp(8))
 
-        fun label(text: String): TextView {
-            val tv = TextView(this)
-            tv.text = text
-            tv.textSize = 18f
-            tv.setTextColor(C_TEXT)
-            tv.gravity = Gravity.CENTER
-            tv.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
-            return tv
-        }
-
-        // ---- Keyboard height ----
-        box.addView(label("Keyboard height"))
-        box.addView(makeRow { r ->
-            r.addView(actionKey("▼", 1f, textSp = 22f) { changeHeight(KEY_H - 2) })
-            val value = TextView(this)
-            value.text = "$KEY_H"
-            value.textSize = 22f
-            value.setTextColor(C_TEXT)
-            value.gravity = Gravity.CENTER
-            value.layoutParams = LinearLayout.LayoutParams(0, rowH, 1f)
-            r.addView(value)
-            r.addView(actionKey("▲", 1f, textSp = 22f) { changeHeight(KEY_H + 2) })
-        })
-
-        // ---- Auto Click Spot (gol icon) ----
-        box.addView(label("Auto Click Spot (gol icon)"))
-        box.addView(makeRow { r ->
-            val toggle = styledKey("OFF", 1f, true, 18f)
-            val upd: () -> Unit = {
-                toggle.text = if (spotOn) "ON" else "OFF"
-                toggle.background = dr(if (spotOn) dBlue else dSpecial)
-                toggle.setTextColor(if (spotOn) Color.WHITE else C_TEXT)
-            }
-            upd()
-            posRefresh.add(upd)
-            toggle.setOnClickListener {
-                val newVal = !spotOn
-                if (newVal && SendAccessibilityService.instance == null) {
-                    Toast.makeText(
-                        this,
-                        "Pehle Accessibility service chalu karein",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-                prefs.edit().putBoolean("spot_on", newVal).apply()
-                spotOn = newVal
-                syncSpot()
-                upd()
-            }
-            r.addView(toggle)
-        })
-        val spotHint = TextView(this)
-        spotHint.text = "ON karke gol icon ko drag karein, jahan Send button hai wahan rakhein"
-        spotHint.textSize = 12f
-        spotHint.setTextColor(C_TEXT)
-        spotHint.gravity = Gravity.CENTER
-        spotHint.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36))
-        box.addView(spotHint)
-        box.addView(makeRow { r ->
-            r.addView(actionKey("Icon ko beech me laayein", 1f, textSp = 14f) {
-                SendAccessibilityService.instance?.resetSpot()
-            })
-        })
-
-        // ---- Spot delay: slider (0 se 300 ms) ----
-        val spotText = TextView(this)
-        spotText.text = "Spot delay: $spotMs ms"
-        spotText.textSize = 20f
-        spotText.setTextColor(C_TEXT)
-        spotText.gravity = Gravity.CENTER
-        spotText.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
-        box.addView(spotText)
-
-        val spotSeek = SeekBar(this)
-        spotSeek.max = 39                                   // 0..10 ms (1-1 step), phir 20..300 ms (10-10 step)
-        spotSeek.progress = msToProg(spotMs)
-        val accent = hexColor(THEMES[curTheme].accent)
-        spotSeek.progressTintList = ColorStateList.valueOf(accent)
-        spotSeek.thumbTintList = ColorStateList.valueOf(accent)
-        spotSeek.setPadding(dp(18), 0, dp(18), 0)
-        spotSeek.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
-        spotSeek.setOnTouchListener { v, _ ->
-            v.parent.requestDisallowInterceptTouchEvent(true)
-            false
-        }
-        spotSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                spotMs = progToMs(progress)
-                spotText.text = "Spot delay: $spotMs ms"
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                sp().edit().putInt("spot_ms2", progress10(sb)).apply()
-            }
-        })
-        box.addView(spotSeek)
-
-        val spotHint2 = TextView(this)
-        spotHint2.text = "0 ms = turant tap          300 ms = der se tap"
-        spotHint2.textSize = 12f
-        spotHint2.setTextColor(C_TEXT)
-        spotHint2.gravity = Gravity.CENTER
-        spotHint2.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28))
-        box.addView(spotHint2)
-
-        // ---- Auto send ON/OFF ----
-        box.addView(label("Auto send (is app ke liye)"))
-        box.addView(makeRow { r ->
-            val toggle = styledKey("OFF", 1f, true, 18f)
-            val upd: () -> Unit = {
-                val on = autoSendOn()
-                toggle.text = if (on) "ON" else "OFF"
-                toggle.background = dr(if (on) dBlue else dSpecial)
-                toggle.setTextColor(if (on) Color.WHITE else C_TEXT)
-            }
-            upd()
-            posRefresh.add(upd)
-            toggle.setOnClickListener {
-                val newVal = !autoSendOn()
-                prefs.edit().putBoolean(pkgKey("auto_send"), newVal).apply()
-                loadAppPrefs()
-                if (!newVal) cancelAutoSend()
-                upd()
-            }
-            r.addView(toggle)
-        })
-
-        // ---- Auto send speed: slider (0 se 300 ms) ----
-        val msText = TextView(this)
-        msText.text = "Speed: $autoSendMs ms"
-        msText.textSize = 20f
-        msText.setTextColor(C_TEXT)
-        msText.gravity = Gravity.CENTER
-        msText.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
-        box.addView(msText)
-
-        val seek = SeekBar(this)
-        seek.max = 39                                   // 0..10 ms (1-1 step), phir 20..300 ms (10-10 step)
-        seek.progress = msToProg(autoSendMs)
-        seek.progressTintList = ColorStateList.valueOf(accent)
-        seek.thumbTintList = ColorStateList.valueOf(accent)
-        seek.setPadding(dp(18), 0, dp(18), 0)
-        seek.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
-        seek.setOnTouchListener { v, _ ->
-            v.parent.requestDisallowInterceptTouchEvent(true)
-            false
-        }
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                autoSendMs = progToMs(progress)
-                msText.text = "Speed: $autoSendMs ms"
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                sp().edit().putInt("auto_send_ms2", progress10(sb)).apply()
-            }
-        })
-        box.addView(seek)
-
-        val hint = TextView(this)
-        hint.text = "0 se 10 ms: 1-1 ka step          phir 10-10 ms          300 ms = dheema"
-        hint.textSize = 12f
-        hint.setTextColor(C_TEXT)
-        hint.gravity = Gravity.CENTER
-        hint.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28))
-        box.addView(hint)
-
-        // ---- Itne alphabets / digits par auto send (is app ke liye) ----
-        fun countRow(title: String, key: String, unit: String) {
-            box.addView(label(title))
-            box.addView(makeRow { r ->
-                val value = TextView(this)
-                value.textSize = 22f
-                value.setTextColor(C_TEXT)
-                value.gravity = Gravity.CENTER
-                value.layoutParams = LinearLayout.LayoutParams(0, rowH, 1f)
-                val upd: () -> Unit = {
-                    val n = prefs.getInt(pkgKey(key), 0)
-                    value.text = if (n == 0) "OFF" else "$n $unit"
-                }
-                upd()
-                posRefresh.add(upd)
-                fun change(d: Int) {
-                    val n = (prefs.getInt(pkgKey(key), 0) + d).coerceIn(0, 8)
-                    prefs.edit().putInt(pkgKey(key), n).apply()
+        when (menuSub) {
+            0 -> {
+                box.addView(menuTitle("6r DOLLAR"))
+                box.addView(menuRow("Auto Nums", pNumsOn, { putBool("nums_on", it) }, { openMenu(1) }))
+                box.addView(menuRow("Auto Alpha", pAlphaOn, { putBool("alpha_on", it) }, { openMenu(2) }))
+                box.addView(menuRow("Auto Words", pWordsOn, { putBool("words_on", it) }, { openMenu(3) }))
+                box.addView(menuRow("iPhone drop", pIphone, {
+                    putBool("iphone_drop", it)
+                    rebuildKeepMenu()
+                }, null))
+                box.addView(menuRow("Speed Based", autoSendOn(), {
+                    prefs.edit().putBoolean(pkgKey("auto_send"), it).apply()
                     loadAppPrefs()
-                    posRefresh.forEach { it() }
+                    if (!it) cancelAutoSend()
+                }, { openMenu(4) }))
+                box.addView(menuRow("New Keyboard", pNewKb, {
+                    putBool("new_kb", it)
+                    rebuildKeepMenu()
+                }, null))
+                box.addView(menuRow("Keyboard settings", null, null, { openMenu(5) }))
+                box.addView(menuButton("Set send position", true) { setSendPosition() })
+            }
+            1 -> {
+                box.addView(menuTitle("AUTO NUMS"))
+                box.addView(menuNote("Sends automatically after the chosen number of digits."))
+                countStepper(box, "Digits before send (1 to 8)", pNumsN) { putInt("nums_n", it) }
+                speedStepper(box, "Speed (delay after the last digit)", pNumsMs) { putInt("nums_ms", it) }
+            }
+            2 -> {
+                box.addView(menuTitle("AUTO ALPHA"))
+                box.addView(menuNote("Sends automatically after the chosen number of letters."))
+                countStepper(box, "Letters before send (1 to 8)", pAlphaN) { putInt("alpha_n", it) }
+                speedStepper(box, "Speed (delay after the last letter)", pAlphaMs) { putInt("alpha_ms", it) }
+            }
+            3 -> {
+                box.addView(menuTitle("AUTO WORDS"))
+                box.addView(menuNote("Type a shortcut, then press space (or tap the suggestion) to get the full word."))
+                for ((k, v) in AutoWords.MAP.entries.take(8)) {
+                    box.addView(menuNote("$k  →  $v"))
                 }
-                r.addView(actionKey("▼", 1f, textSp = 22f) { change(-1) })
-                r.addView(value)
-                r.addView(actionKey("▲", 1f, textSp = 22f) { change(1) })
-            })
-        }
-        countRow("Alphabets par auto send (1 se 8)", "cnt_letters", "alphabet")
-        countRow("Numbers par auto send (1 se 8)", "cnt_digits", "digit")
-
-        // ---- Themes ----
-        box.addView(label("Themes"))
-        for (start in THEMES.indices step 4) {
-            box.addView(makeRow { r ->
-                for (i in start until minOf(start + 4, THEMES.size)) r.addView(themeSwatch(i))
-            })
-        }
-
-        // ---- Accessibility service status ----
-        box.addView(label("Accessibility service"))
-        val accText = TextView(this)
-        accText.textSize = 18f
-        accText.setTextColor(C_TEXT)
-        accText.gravity = Gravity.CENTER
-        accText.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH)
-        val accUpd: () -> Unit = {
-            accText.text = if (SendAccessibilityService.instance != null) "Chalu hai ✓" else "BAND hai ✗"
-        }
-        accUpd()
-        posRefresh.add(accUpd)
-        box.addView(accText)
-        box.addView(makeRow { r ->
-            r.addView(actionKey("Accessibility settings kholein", 1f, textSp = 14f) {
-                try {
-                    val it2 = android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                    it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(it2)
-                } catch (e: Exception) {
+                box.addView(menuNote("Edit AutoWords.kt to add more words."))
+            }
+            4 -> {
+                box.addView(menuTitle("SPEED BASED"))
+                speedStepper(box, "Auto send speed", autoSendMs.coerceAtLeast(1)) {
+                    autoSendMs = it
+                    prefs.edit().putInt("auto_send_ms2", it).apply()
                 }
-            })
-        })
-
+                box.addView(menuLabel("Click spot (round icon)"))
+                box.addView(menuRow("Click spot", spotOn, { toggleSpot(it) }, null))
+                speedStepper(box, "Spot delay", spotMs.coerceAtLeast(1)) {
+                    spotMs = it
+                    prefs.edit().putInt("spot_ms2", it).apply()
+                }
+                box.addView(menuButton("Move icon to center", false) {
+                    SendAccessibilityService.instance?.resetSpot()
+                })
+            }
+            else -> {
+                box.addView(menuTitle("KEYBOARD SETTINGS"))
+                stepperRow(box, "Keyboard height", { "$KEY_H" },
+                    { changeHeight(KEY_H - 2) }, { changeHeight(KEY_H + 2) })
+                box.addView(menuLabel("Themes"))
+                for (start in THEMES.indices step 4) {
+                    box.addView(makeRow { r ->
+                        for (i in start until minOf(start + 4, THEMES.size)) r.addView(themeSwatch(i))
+                    })
+                }
+                box.addView(menuLabel("Accessibility service"))
+                val accOn = SendAccessibilityService.instance != null
+                box.addView(menuNote(if (accOn) "Status: ON ✓" else "Status: OFF ✗"))
+                box.addView(menuButton("Open accessibility settings", false) {
+                    try {
+                        val it2 = android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(it2)
+                    } catch (e: Exception) {
+                    }
+                })
+            }
+        }
         scroll.addView(box)
-
-        // ---- Upar ke dono konon par "Made by 6rDOLLAR" ----
-        val header = LinearLayout(this)
-        header.orientation = LinearLayout.HORIZONTAL
-        header.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(24)
-        )
-        fun credit(text: String, g: Int, w: Float): TextView {
-            val tv = TextView(this)
-            tv.text = text
-            tv.textSize = 10f
-            tv.setSingleLine(true)
-            tv.setTextColor(C_TEXT)
-            tv.alpha = 0.8f
-            tv.gravity = g or Gravity.CENTER_VERTICAL
-            tv.setPadding(dp(4), 0, dp(4), 0)
-            tv.layoutParams = LinearLayout.LayoutParams(0, dp(24), w)
-            return tv
-        }
-        header.addView(credit("Made by 6rDOLLAR", Gravity.START, 1f))
-        header.addView(credit("BROTHER 6rCLAIMAX", Gravity.CENTER_HORIZONTAL, 1.2f))
-        header.addView(credit("Made by 6rDOLLAR", Gravity.END, 1f))
-        outer.addView(header)
-
         outer.addView(scroll)
-        outer.addView(makeRow { r ->
-            r.addView(actionKey("Reset", 1f) { changeHeight(52) })
-            val done = actionKey("Done", 1f) { page = 0; showPage() }
-            done.background = dr(dBlue)
-            done.setTextColor(Color.WHITE)
-            r.addView(done)
-        })
+
+        // Bottom buttons: [Back] Close Hide
+        val bottom = LinearLayout(this)
+        bottom.orientation = LinearLayout.HORIZONTAL
+        bottom.setPadding(0, dp(4), 0, 0)
+        fun bb(text: String, green: Boolean, act: () -> Unit) {
+            val b = menuButton(text, green, act)
+            val lp = LinearLayout.LayoutParams(0, dp(44), 1f)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            b.layoutParams = lp
+            bottom.addView(b)
+        }
+        if (menuSub != 0) bb("Back", false) { openMenu(0) }
+        bb("Close", false) {
+            menuSub = 0
+            settingsView?.let { root.removeView(it) }
+            settingsView = null
+            page = 0
+            showPage()
+        }
+        bb("Hide", false) {
+            menuSub = 0
+            settingsView?.let { root.removeView(it) }
+            settingsView = null
+            page = 0
+            showPage()
+            requestHideSelf(0)
+        }
+        outer.addView(bottom)
         return outer
     }
-
-    // Slider ki asli (user ne chuni hui) value, FORCE_FAST me bhi save hoti hai taake baad me band karne par wapas mile
-    private fun progress10(sb: SeekBar?): Int = progToMs(sb?.progress ?: 0)
-
-    // Slider: 0..10 ms me 1-1 ms ka step, uske baad 20..300 ms me 10-10 ms ka step
-    private fun progToMs(p: Int): Int = if (p <= 10) p.coerceAtLeast(0) else ((p - 9) * 10).coerceAtMost(300)
-    private fun msToProg(ms: Int): Int = if (ms <= 10) ms.coerceAtLeast(0) else (ms / 10 + 9).coerceAtMost(39)
 
     // ---- Emoji page: Recent + categories ----
     private fun loadRecents(): List<String> =
@@ -1292,7 +1427,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         grid.removeAllViews()
         if (list.isEmpty()) {
             val tv = TextView(this)
-            tv.text = "Abhi koi recent emoji nahi.\nKoi emoji use karein, yahan aa jayega"
+            tv.text = "No recent emoji yet.\nUse an emoji and it will show up here"
             tv.textSize = 14f
             tv.setTextColor(C_TEXT)
             tv.alpha = 0.7f
@@ -1330,7 +1465,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         emojiTabs.clear()
         emojiCat = if (loadRecents().isNotEmpty()) 0 else 1
 
-        // Upar: category bar (Recent, Smileys, People, Animals, Food, Activity, Travel, Objects, Symbols, Flags)
+        // Top: category bar (Recent, Smileys, People, Animals, Food, Activity, Travel, Objects, Symbols, Flags)
         val icons = listOf("🕒", "😀", "👋", "🐻", "🍔", "⚽", "🚗", "💡", "🔣", "🏁")
         box.addView(makeRow { r ->
             for ((i, ic) in icons.withIndex()) {
@@ -1369,7 +1504,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         return box
     }
 
-    // Emoji: ungli uthne par type hota hai (scroll karte waqt galti se type nahi hota) aur Recent me jud jata hai
+    // Emoji types when the finger lifts (no accidental typing while scrolling) and joins Recent
     private fun emojiKey(e: String): TextView {
         val t = TextView(this)
         t.text = e
@@ -1392,7 +1527,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showInputMethodPicker()
     }
-    // Seedha agle keyboard par (picker ke bina) - tez aur smooth
+    // Switches straight to the next keyboard (no picker), fast and smooth
     private fun switchNextKeyboard() {
         try {
             if (android.os.Build.VERSION.SDK_INT >= 28 && switchToNextInputMethod(false)) return
@@ -1403,7 +1538,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private fun makeRow(fill: (LinearLayout) -> Unit): LinearLayout {
         val r = LinearLayout(this)
         r.orientation = LinearLayout.HORIZONTAL
-        r.isBaselineAligned = false      // alag font size ki keys upar-neeche na hon
+        r.isBaselineAligned = false      // keys with different font sizes must not shift up/down
         fill(r)
         return r
     }
@@ -1445,7 +1580,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.layoutParams = LinearLayout.LayoutParams(0, dp(KEY_H + 2 * V_MARGIN), weight)
         return t
     }
-    // Key dabate hi (DOWN par) kaam karti hai, ungli hatane ka intezaar nahi
+    // Acts the moment the key is pressed (DOWN), without waiting for the finger to lift
     private fun onPress(t: TextView, action: () -> Unit) {
         t.setOnTouchListener { v, e ->
             when (e.action) {
@@ -1466,7 +1601,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         t.setOnClickListener { action() }
         return t
     }
-    // Key dabate hi type hota hai. Ginti poori ho to turant send. Auto send press par hi shuru.
+    // Types on press. When the count is reached it sends. Auto send starts on press.
     private fun charKey(label: String, weight: Float = 1f, onTyped: () -> Unit = {}): TextView {
         val t = styledKey(label, weight, false, 30f)
         t.setOnTouchListener { v, e ->
@@ -1551,6 +1686,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             if (s[0].isLetter()) letterCount++
             else if (s[0].isDigit()) digitCount++
         }
+        // Auto Words buffer: letters since the last space
+        if (s.length == 1 && s[0].isLetter()) awBuf += s.lowercase() else awBuf = ""
         if (autoSendOn() && FORCE_FAST) {
             currentWord = ""
         } else if (s.length == 1 && (s[0].isLetter() || s[0] == '\'')) {
@@ -1560,10 +1697,33 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             currentWord = ""
             clearSuggestions()
         }
+        // Auto Words: show the full word in the suggestion bar
+        if (pWordsOn && awBuf.isNotEmpty()) {
+            val full = AutoWords.MAP[awBuf]
+            if (full != null) updateSuggestions(listOf(full))
+        }
     }
     private fun spaceAction() {
         val ic = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
+        // Auto Words: replace the typed shortcut with the full word
+        if (pWordsOn && awBuf.isNotEmpty()) {
+            val full = AutoWords.MAP[awBuf]
+            if (full != null) {
+                typeSeq++
+                ic.deleteSurroundingText(awBuf.length, 0)
+                ic.commitText("$full ", 1)
+                letterCount = (letterCount - awBuf.length).coerceAtLeast(0) + full.count { it.isLetter() }
+                awBuf = ""
+                currentWord = ""
+                pendingText = true
+                clearSuggestions()
+                lastSpaceTime = now
+                checkCountSend()
+                scheduleAutoSend()
+                return
+            }
+        }
         val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
         if (pDoubleSpace && now - lastSpaceTime < 400 && before.length == 2 && before[1] == ' ' && before[0].isLetterOrDigit()) {
             typeSeq++
@@ -1628,11 +1788,13 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             ic.commitText("", 1)
             letterCount = 0
             digitCount = 0
+            awBuf = ""
         } else {
             val removed = ic.getTextBeforeCursor(n, 0)?.toString() ?: ""
             letterCount = (letterCount - removed.count { it.isLetter() }).coerceAtLeast(0)
             digitCount = (digitCount - removed.count { it.isDigit() }).coerceAtLeast(0)
             ic.deleteSurroundingText(n, 0)
+            awBuf = awBuf.dropLast(n)
         }
         if (currentWord.isNotEmpty()) {
             currentWord = currentWord.dropLast(n)
@@ -1640,7 +1802,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
         if (before.isEmpty()) {
-            pendingText = false          // text khali ho gaya, auto send ke liye kuch nahi bacha
+            pendingText = false          // text is empty, nothing left for auto send
             if (shiftState == 0 && pAutoCap) {
                 shiftState = 1
                 refreshShift()
@@ -1660,24 +1822,24 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
     }
 
-    // Send ka tareeka. Send key, auto send aur alphabet/digit count send, teeno yahin se guzarte hain.
-    // 0) Auto Click Spot ON ho to: gol icon ki jagah par seedha tap
-    // 1) Warna: text box ka apna SEND action ya accessibility band -> turant
-    // 2) Warna accessibility se Send button; na mile to jaldi Enter
-    // 3) Kaunsa tareeka chala wo is app ke liye yaad rakhta hai
+    // How sending works. The Send key, auto send and the letter/digit count all go through here.
+    // 0) Auto Click Spot ON: tap straight onto the round icon's position
+    // 1) Otherwise: the text box's own SEND action, or accessibility is off -> immediately
+    // 2) Otherwise accessibility finds the Send button; if not found, a quick Enter
+    // 3) Remembers which way worked for each app
 
-    // Ek chhota sawal app se: jawab aate hi pakka ho jata hai ke akshar app me pahunch chuka (background thread par chalta hai)
+    // A tiny question to the app: once it answers, the character has definitely reached the app (runs on a background thread)
     private fun flushToApp() {
         try { currentInputConnection?.getTextBeforeCursor(1, 0) } catch (e: Exception) {}
     }
 
-    // ---- Spot send: touch hote hi turant tap (ungli ka intezaar nahi) ----
+    // ---- Spot send: tap immediately on touch (no waiting for the finger) ----
     private fun startSpotSend(delayMs: Long, explicit: Boolean) {
         val now = SystemClock.uptimeMillis()
         spotWant = true
         if (explicit) spotExplicit = true
         spotWaitSince = now
-        if (spotJobActive && now - spotJobStamp < 3000L) return   // chal rahe kaam ko hi nayi request mil jati hai
+        if (spotJobActive && now - spotJobStamp < 3000L) return   // a running job simply takes the new request
         spotJobActive = true
         spotJobStamp = now
         val go = Runnable {
@@ -1686,7 +1848,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         val ic = currentInputConnection
         if (explicit || ic == null || FORCE_FAST) { go.run(); return }
-        // Akshar app tak pahunch gaya ye pakka karne ka sawal alag thread par, jawab aate hi sab se aage tap
+        // Confirm on another thread that the character reached the app, then tap first in the queue
         try {
             sendExec.execute {
                 try { ic.getTextBeforeCursor(1, 0) } catch (e: Exception) {}
@@ -1706,7 +1868,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             return
         }
         spotJobStamp = SystemClock.uptimeMillis()
-        // Ungli rakhi ho ya hati ho, koi intezaar nahi: turant tap
+        // Finger down or up, no waiting: tap now
         spotWant = false
         spotExplicit = false
         val seq = typeSeq
@@ -1715,8 +1877,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         finishSpot()
     }
 
-    // Safety: tap cancel ho gaya (text abhi bhi pada hai) to sirf ek baar chupchap dobara tap.
-    // Agar send ho gaya ya user ne kuch naya type kiya to kuch nahi karta.
+    // Safety: if the tap was cancelled (text is still there), quietly tap once more.
+    // If send worked, or the user typed something new, it does nothing.
     private fun checkSpotLater(seq: Int) {
         val ic = currentInputConnection ?: return
         mainHandler.postDelayed({
@@ -1750,8 +1912,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     private fun sendMessage(delayMs: Long = 25L) {
         val explicit = delayMs == 0L
-        // Sirf 1 akshar/digit type hua ho to app ka Send button abhi dikha hi nahi hota,
-        // isliye aise me thoda zyada koshish karte hain
+        // With only 1 letter/digit typed the app's Send button may not be visible yet,
+        // so we try a bit harder in that case
         val tiny = !explicit && (letterCount + digitCount) <= 1
         // ---- Auto Click Spot ----
         if (spotOn) {
@@ -1778,18 +1940,18 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         afterSend()
         val pkg = currentInputEditorInfo?.packageName ?: ""
         val fallbackDone = java.util.concurrent.atomic.AtomicBoolean(false)
-        // Khali text par Enter nahi bhejte (warna nayi line ban jati), par Send key dabane par hamesha
+        // Never press Enter on empty text (it would make a new line), but always when the Send key was pressed
         val mayEnter = explicit || hadText
         val fallback = Runnable {
             if (mayEnter && fallbackDone.compareAndSet(false, true)) sendByEditorAction()
         }
-        // App atak jaye to itne ms baad Enter (jis app me button chal chuka, wahan zyada intezaar)
+        // If the app hangs, press Enter after this many ms (longer for apps where the button worked before)
         val budget = if (how == 1) 1200L else if (explicit) 200L else if (tiny) 500L else 200L
         mainHandler.postDelayed(fallback, budget)
         val maxTries = if (tiny) 25 else if (delayMs > 0) 14 else 8
         try {
             sendExec.execute {
-                // Flush ab main thread ko block nahi karta
+                // The flush no longer blocks the main thread
                 if (!explicit && !FORCE_FAST) flushToApp()
                 var ok = false
                 var tries = 0
@@ -1810,10 +1972,10 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
     }
 
-    // Is app me kaunsa tareeka chala, yaad rakhta hai (agli baar seedha tez tareeke se)
+    // Remembers which way worked in this app (next time it goes straight to the fast way)
     private fun learnSend(pkg: String, accOk: Boolean, tiny: Boolean = false) {
         try {
-            if (!accOk && tiny) return      // 1 akshar par button der se aata hai, ise "button nahi mila" na samjhein
+            if (!accOk && tiny) return      // with 1 character the button appears late; do not count it as "button not found"
             val p = sp()
             val howKey = "send_how_$pkg"
             val failKey = "send_fail_$pkg"
@@ -1851,8 +2013,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         letterCount = 0
         digitCount = 0
         currentWord = ""
+        awBuf = ""
         shiftState = if (pAutoCap) 1 else 0
-        // Keys ka text badalna (26 views) tap ke baad karte hain, taake send pehle chale
+        // Changing the key labels (26 views) happens after the tap, so send goes first
         mainHandler.post {
             clearSuggestions()
             refreshShift()
