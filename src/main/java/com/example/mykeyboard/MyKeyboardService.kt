@@ -345,6 +345,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     private fun loadAppPrefs() {
         val p = sp()
+        // Auto Words: apne (custom) words bhi load karo
+        AutoWords.init(this)
         cAuto = p.getBoolean(pkgKey("auto_send"), false)
         cSendHow = p.getInt(pkgKey("send_how"), 0).coerceIn(0, 2)
         spotOn = p.getBoolean("spot_on", false)
@@ -864,7 +866,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private fun pick(w: String) {
         typeSeq++
         val ic = currentInputConnection ?: return
-        val shortcut = pWordsOn && awBuf.isNotEmpty() && AutoWords.MAP[awBuf] == w
+        val shortcut = pWordsOn && awBuf.isNotEmpty() && AutoWords.lookup(awBuf) == w
         val del = if (shortcut) awBuf.length else currentWord.length
         ic.deleteSurroundingText(del, 0)
         ic.commitText("$w ", 1)
@@ -1340,12 +1342,21 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 speedStepper(box, "Speed (delay after the last letter)", pAlphaMs) { putInt("alpha_ms", it) }
             }
             3 -> {
+                AutoWords.init(this)
                 box.addView(menuTitle("AUTO WORDS"))
-                box.addView(menuNote("Type a shortcut, then press space (or tap the suggestion) to get the full word."))
-                for ((k, v) in AutoWords.MAP.entries.take(8)) {
-                    box.addView(menuNote("$k  →  $v"))
+                box.addView(menuNote("Shortcut type karo, phir space dabao to poora word aa jayega."))
+                box.addView(menuButton("➕ Apne words add karo", true) {
+                    try {
+                        val i = android.content.Intent(this, CustomWordsActivity::class.java)
+                        i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(i)
+                    } catch (e: Exception) {
+                    }
+                })
+                val customKeys = AutoWords.customList().map { it.first }.toSet()
+                for ((k, v) in AutoWords.LIST) {
+                    box.addView(menuNote((if (k in customKeys) "★ " else "") + "$k  →  $v"))
                 }
-                box.addView(menuNote("Edit AutoWords.kt to add more words."))
             }
             4 -> {
                 box.addView(menuTitle("SPEED BASED"))
@@ -1737,7 +1748,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
         // Auto Words: show the full word in the suggestion bar
         if (pWordsOn && awBuf.isNotEmpty()) {
-            val full = AutoWords.MAP[awBuf]
+            val full = AutoWords.lookup(awBuf)
             if (full != null) updateSuggestions(listOf(full))
         }
     }
@@ -1746,7 +1757,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val now = SystemClock.uptimeMillis()
         // Auto Words: replace the typed shortcut with the full word
         if (pWordsOn && awBuf.isNotEmpty()) {
-            val full = AutoWords.MAP[awBuf]
+            val full = AutoWords.lookup(awBuf)
             if (full != null) {
                 typeSeq++
                 ic.deleteSurroundingText(awBuf.length, 0)
