@@ -28,10 +28,10 @@ class SendAccessibilityService : AccessibilityService() {
 
         private const val SPOT_DP = 46
 
-        // Send button ke naam (symbol hata kar, chhote akshar me)
+        // Send button labels (symbols removed, lowercase)
         private val SEND_LABELS = setOf("send", "send message", "send button", "send now", "भेजें")
 
-        // Send button ki id ke naam
+        // Send button view ids
         private val SEND_IDS = setOf(
             "send", "send_button", "send_btn", "btn_send", "button_send", "sendbutton",
             "send_message_button", "send_message", "chat_send", "chat_send_button",
@@ -42,7 +42,7 @@ class SendAccessibilityService : AccessibilityService() {
     @Volatile
     private var searchDeadline = Long.MAX_VALUE
 
-    // ---- Floating spot (gol icon) ----
+    // ---- Floating spot (round icon) ----
     private val uiHandler = Handler(Looper.getMainLooper())
     private var wm: WindowManager? = null
     private var spotView: TextView? = null
@@ -78,7 +78,7 @@ class SendAccessibilityService : AccessibilityService() {
 
     private fun dpPx(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    // ---------------- Spot: dikhana / chhupana ----------------
+    // ---------------- Spot: show / hide ----------------
     fun setSpotVisible(show: Boolean) {
         if (show) ensureSpot() else removeSpot()
     }
@@ -168,7 +168,7 @@ class SendAccessibilityService : AccessibilityService() {
         spotEditable = false
     }
 
-    // Editable = settings khuli ho tab drag ho sakta hai. Warna icon touch ko seedha neeche pass kar deta hai
+    // Editable = the icon can be dragged while the settings are open. Otherwise it passes touches straight through
     fun setSpotEditable(editable: Boolean) {
         if (spotEditable == editable) return
         spotEditable = editable
@@ -199,7 +199,7 @@ class SendAccessibilityService : AccessibilityService() {
             .putInt("spot_x", lp.x).putInt("spot_y", lp.y).apply()
     }
 
-    // Spot ki jagah delayMs baad tap karta hai. true = tap schedule ho gaya
+    // Taps the spot after delayMs. true = the tap has been scheduled
     fun tapSpot(delayMs: Long): Boolean {
         if (spotView == null || Build.VERSION.SDK_INT < 24) return false
         if (delayMs <= 0L) doTap() else uiHandler.postDelayed({ doTap() }, delayMs)
@@ -223,8 +223,8 @@ class SendAccessibilityService : AccessibilityService() {
         }
     }
 
-    // ---------------- Purana Send button dhoondne wala tareeka ----------------
-    // deep = false : sirf tez raasta (kam se kam IPC), deep = true : poora tree bhi (120 ms tak)
+    // ---------------- Original way of finding the Send button ----------------
+    // deep = false: fast path only (fewest IPC calls), deep = true: also the full tree (up to 120 ms)
     fun clickSend(deep: Boolean = true): Boolean {
         return try {
             val roots = candidateRoots()
