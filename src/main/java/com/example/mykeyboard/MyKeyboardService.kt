@@ -53,8 +53,12 @@ private val THEMES = listOf(
     KbTheme("Purple",   "1E1033", "4A2C7A", "33205A", "5B3C8C", "FFFFFF", "C77DFF", "9D4EDD"),
     KbTheme("Forest",   "14231A", "2F5D3F", "1F3A2A", "3C6B4B", "EAFBEA", "52B788", "40916C"),
     KbTheme("Rose",     "3A1C2B", "7A3B5A", "5A2A43", "8C4A6B", "FFFFFF", "FF4D8D", "D63A75"),
-    KbTheme("Sunset",   "2B1810", "6B3A22", "4A2616", "7D4A30", "FFF1E6", "FF9F1C", "D98200")
+    KbTheme("Sunset",   "2B1810", "6B3A22", "4A2616", "7D4A30", "FFF1E6", "FF9F1C", "D98200"),
+    KbTheme("Neon",     "140D2E", "3A2A6B", "261A4A", "5B3C8C", "FFFFFF", "C77DFF", "9D4EDD")
 )
+
+// Neon Glass = default theme (last one in the list)
+private const val DEFAULT_THEME = 8
 
 // Delay choices used by every speed selector: 1..20 ms (step 1), then 30..300 ms (step 10)
 private val SPEEDS: List<Int> = (1..20).toList() + (30..300 step 10).toList()
@@ -180,7 +184,7 @@ private class PillSwitch(ctx: Context) : View(ctx) {
     override fun onDraw(c: android.graphics.Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        p.color = if (on) Color.parseColor("#2EE89A") else Color.parseColor("#3A3F49")
+        p.color = if (on) Color.parseColor("#C77DFF") else Color.parseColor("#3A2F5C")
         c.drawRoundRect(0f, 0f, w, h, h / 2f, h / 2f, p)
         p.color = Color.WHITE
         val r = h / 2f - 3f * resources.displayMetrics.density
@@ -256,7 +260,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private val DIRECT_SEND = true
 
     // ---- Theme colors ----
-    private var curTheme = 0
+    private var curTheme = DEFAULT_THEME
     private var C_BG = Color.parseColor("#2A2A2C")
     private var C_LETTER = Color.parseColor("#636366")
     private var C_SPECIAL = Color.parseColor("#424245")
@@ -268,11 +272,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private lateinit var dShiftOn: Drawable
 
     // ---- Menu colors ----
-    private val M_BG = Color.parseColor("#12151B")
-    private val M_CARD = Color.parseColor("#1D2129")
-    private val M_CARD2 = Color.parseColor("#2A2F3A")
-    private val M_GREEN = Color.parseColor("#2EE89A")
-    private val M_MUTED = Color.parseColor("#8A93A3")
+    private val M_BG = Color.parseColor("#140D2E")
+    private val M_CARD = Color.parseColor("#2A1F4D")
+    private val M_CARD2 = Color.parseColor("#3A2F5C")
+    private val M_GREEN = Color.parseColor("#C77DFF")
+    private val M_MUTED = Color.parseColor("#B9A7E0")
     private val MP = LinearLayout.LayoutParams.MATCH_PARENT
 
     private var shiftState = 0
@@ -551,7 +555,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val prefs = sp()
         KEY_H = prefs.getInt("key_h", 52)
         autoSendMs = prefs.getInt("auto_send_ms2", 0).coerceIn(0, 300)
-        applyTheme(prefs.getInt("theme", 0))
+        applyTheme(prefs.getInt("theme", DEFAULT_THEME))
         loadAppPrefs()
         root = object : LinearLayout(this@MyKeyboardService) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -668,7 +672,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         if (::root.isInitialized && lettersView != null) {
             val pp = sp()
             val newH = pp.getInt("key_h", 52)
-            val newT = pp.getInt("theme", 0).coerceIn(0, THEMES.size - 1)
+            val newT = pp.getInt("theme", DEFAULT_THEME).coerceIn(0, THEMES.size - 1)
             if (newH != KEY_H || newT != curTheme || pNumberRow != builtNumberRow ||
                 pIphone != builtIphone || pNewKb != builtNewKb) {
                 KEY_H = newH
@@ -1151,8 +1155,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         tv.textSize = 16f
         tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
         tv.gravity = Gravity.CENTER
-        tv.setTextColor(if (green) Color.parseColor("#0B1F16") else Color.WHITE)
-        tv.background = roundRect(if (green) M_GREEN else M_CARD, 14)
+        tv.setTextColor(if (green) Color.parseColor("#1E1033") else Color.WHITE)
+        tv.background = if (green) roundRect(M_GREEN, 14) else neonCard(M_CARD, 14)
         val lp = LinearLayout.LayoutParams(MP, dp(46))
         lp.setMargins(0, dp(4), 0, dp(4))
         tv.layoutParams = lp
@@ -1167,7 +1171,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.background = roundRect(M_CARD, 14)
+        row.background = neonCard(M_CARD, 14)
         row.setPadding(dp(14), 0, dp(8), 0)
         val lp = LinearLayout.LayoutParams(MP, dp(46))
         lp.setMargins(0, dp(4), 0, dp(4))
@@ -1213,7 +1217,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.background = roundRect(M_CARD, 14)
+        row.background = neonCard(M_CARD, 14)
         val lp = LinearLayout.LayoutParams(MP, dp(48))
         lp.setMargins(0, dp(2), 0, dp(4))
         row.layoutParams = lp
@@ -1596,6 +1600,9 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         v.layoutParams = LinearLayout.LayoutParams(0, dp(KEY_H + 2 * V_MARGIN), w)
         return v
     }
+    // Neon glass card: dark purple fill + soft purple border
+    private fun neonCard(color: Int, radiusDp: Int): GradientDrawable =
+        roundRect(color, radiusDp).apply { setStroke(dp(1), Color.parseColor("#59C77DFF")) }
     private fun roundRect(color: Int, radiusDp: Int): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
