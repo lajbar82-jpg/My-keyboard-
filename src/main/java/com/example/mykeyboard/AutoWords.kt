@@ -1,657 +1,375 @@
 package com.example.mykeyboard
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.text.InputType
+import android.widget.Button
+import android.widget.EditText
+import android.widget.Toast
+import android.graphics.Color
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
 // Shortcut -> full word (single words only).
 // How to use: type the shortcut in lowercase, then press space (or tap the suggestion).
-// "m" gives "mango". Every other word uses the first 3 or more letters of the word,
-// for example "ban" gives "banana" and "cho" gives "chocolate".
-// You can add or edit entries freely: "shortcut" to "full word".
+// "m" gives "mango". Other words use the first 3 or more letters of the word,
+// for example "bana" gives "banana" and "appl" gives "application".
+// Shortcuts that are real English words (like "the", "for", "you") are avoided on purpose,
+// otherwise typing that real word and pressing space would change it.
+// You can add or edit entries freely: "shortcut" to "full word" (shortcut must be small letters a-z only).
 object AutoWords {
     val MAP: Map<String, String> = mapOf(
         "m" to "mango",
-        "app" to "apple",
+        "appl" to "application",
         "ama" to "amazing",
-        "ani" to "animal",
-        "ans" to "answer",
-        "arr" to "arrive",
-        "art" to "artist",
-        "aut" to "autumn",
-        "adv" to "adventure",
-        "air" to "airport",
-        "alp" to "alphabet",
-        "anc" to "ancient",
-        "ang" to "angry",
-        "ann" to "announce",
-        "apa" to "apartment",
-        "appe" to "appetite",
-        "arra" to "arrange",
-        "att" to "attention",
-        "aud" to "audience",
-        "ave" to "average",
-        "awe" to "awesome",
-        "abs" to "absolute",
-        "aca" to "academy",
-        "acc" to "accident",
-        "ach" to "achieve",
-        "add" to "address",
-        "ban" to "banana",
-        "bea" to "beautiful",
-        "bro" to "brother",
-        "but" to "butterfly",
-        "bic" to "bicycle",
-        "bir" to "birthday",
-        "bla" to "blanket",
-        "bot" to "bottle",
-        "bre" to "breakfast",
-        "bri" to "bright",
-        "bui" to "building",
-        "bus" to "business",
-        "butt" to "button",
-        "bal" to "balance",
-        "bas" to "basket",
-        "bat" to "battery",
-        "bel" to "believe",
-        "ben" to "benefit",
-        "bet" to "better",
-        "brid" to "bridge",
-        "bril" to "brilliant",
-        "brow" to "browser",
-        "bud" to "budget",
-        "bub" to "bubble",
-        "bun" to "bundle",
-        "che" to "cherry",
-        "cho" to "chocolate",
-        "cam" to "camera",
-        "cap" to "captain",
-        "car" to "careful",
-        "cas" to "castle",
-        "cel" to "celebrate",
-        "cer" to "certain",
-        "cha" to "champion",
-        "chi" to "chicken",
-        "chil" to "children",
-        "cir" to "circle",
-        "cla" to "classic",
-        "cli" to "climate",
+        "acti" to "activity",
+        "bana" to "banana",
+        "bac" to "back",
+        "butte" to "butterfly",
+        "ca" to "cat",
         "cof" to "coffee",
-        "col" to "collect",
-        "com" to "comfort",
-        "comp" to "company",
-        "compl" to "complete",
-        "compu" to "computer",
-        "con" to "contact",
-        "coo" to "cookie",
-        "cou" to "courage",
-        "cre" to "creative",
-        "cry" to "crystal",
-        "cur" to "curious",
-        "dra" to "dragon",
-        "dau" to "daughter",
-        "dec" to "december",
-        "del" to "delicious",
-        "dia" to "diamond",
-        "dif" to "different",
-        "din" to "dinner",
-        "dir" to "direction",
-        "dis" to "discover",
-        "dist" to "distance",
-        "doc" to "doctor",
-        "dol" to "dolphin",
-        "dou" to "double",
-        "dre" to "dream",
-        "dri" to "driver",
-        "dur" to "during",
-        "dyn" to "dynamic",
-        "dan" to "danger",
-        "dar" to "darling",
-        "deci" to "decide",
-        "deli" to "deliver",
-        "des" to "desert",
-        "desi" to "design",
-        "dest" to "destiny",
-        "dig" to "digital",
+        "cak" to "cake",
+        "dol" to "doll",
+        "dolp" to "dolphin",
+        "dange" to "dangerous",
+        "dru" to "drug",
         "ele" to "elephant",
-        "ene" to "energy",
-        "eng" to "engine",
-        "engl" to "english",
-        "eno" to "enough",
-        "ent" to "entire",
-        "env" to "envelope",
-        "eve" to "evening",
-        "exa" to "example",
-        "exc" to "excellent",
-        "exci" to "exciting",
-        "exp" to "explore",
-        "expr" to "express",
-        "ext" to "extreme",
-        "eag" to "eagle",
-        "ear" to "earth",
-        "eas" to "easily",
-        "eff" to "effort",
-        "elec" to "election",
-        "emo" to "emotion",
-        "emp" to "empire",
-        "enj" to "enjoy",
-        "esc" to "escape",
-        "ess" to "essential",
-        "ete" to "eternal",
-        "ever" to "everyone",
-        "flo" to "flower",
-        "fri" to "friend",
-        "fam" to "family",
-        "fav" to "favorite",
-        "fes" to "festival",
-        "fin" to "finally",
-        "fir" to "fireworks",
-        "for" to "forest",
-        "fore" to "forever",
-        "fort" to "fortune",
-        "fre" to "freedom",
-        "frid" to "friday",
-        "fru" to "fruit",
-        "fun" to "funny",
-        "fut" to "future",
-        "fan" to "fantastic",
-        "far" to "farmer",
-        "fea" to "feather",
-        "fas" to "fashion",
-        "fing" to "finger",
-        "fla" to "flavor",
-        "fortu" to "fortunate",
-        "frie" to "friendly",
-        "fur" to "furniture",
-        "fab" to "fabulous",
-        "fac" to "factory",
-        "gar" to "garden",
-        "gen" to "gentle",
-        "gia" to "giant",
-        "gin" to "ginger",
-        "glo" to "glorious",
-        "gol" to "golden",
-        "gra" to "grateful",
-        "gre" to "greeting",
-        "gui" to "guitar",
-        "grav" to "gravity",
-        "gro" to "grocery",
-        "gua" to "guardian",
-        "gue" to "guest",
-        "guid" to "guide",
-        "gal" to "galaxy",
-        "gall" to "gallery",
-        "gat" to "gather",
-        "gene" to "general",
-        "gener" to "generous",
-        "genu" to "genuine",
-        "ges" to "gesture",
-        "gli" to "glitter",
-        "goo" to "goodness",
-        "grac" to "graceful",
-        "grad" to "graduate",
+        "expen" to "expensive",
+        "exper" to "experience",
+        "eme" to "emergency",
+        "fai" to "fail",
+        "fil" to "file",
+        "forev" to "forever",
+        "gir" to "girl",
+        "gove" to "government",
+        "goo" to "good",
+        "goog" to "google",
+        "hos" to "host",
+        "hous" to "house",
+        "hou" to "hour",
         "hap" to "happy",
-        "hea" to "healthy",
-        "heav" to "heaven",
-        "hel" to "helicopter",
-        "his" to "history",
-        "hol" to "holiday",
-        "hon" to "honest",
-        "hos" to "hospital",
-        "hun" to "hundred",
-        "hus" to "husband",
-        "hur" to "hurricane",
-        "hab" to "habit",
-        "ham" to "hammer",
-        "han" to "handsome",
-        "har" to "harbor",
-        "harv" to "harvest",
-        "hig" to "highway",
-        "hone" to "honey",
-        "hop" to "hopeful",
-        "hor" to "horizon",
-        "hot" to "hotel",
-        "hum" to "human",
-        "humb" to "humble",
-        "hung" to "hungry",
-        "hunt" to "hunter",
-        "isl" to "island",
-        "imp" to "important",
-        "impo" to "impossible",
-        "inc" to "incredible",
-        "incr" to "increase",
-        "ind" to "indeed",
-        "indu" to "industry",
         "inf" to "information",
-        "ins" to "inside",
-        "inst" to "instant",
-        "int" to "interest",
-        "inte" to "internet",
-        "inv" to "invite",
-        "ice" to "iceberg",
-        "ign" to "ignore",
-        "ima" to "imagine",
-        "impr" to "improve",
-        "incl" to "include",
-        "inde" to "independent",
-        "insp" to "inspire",
-        "intel" to "intelligent",
-        "intr" to "introduce",
-        "inve" to "invent",
-        "ivo" to "ivory",
-        "jac" to "jacket",
-        "jan" to "january",
-        "jea" to "jealous",
-        "jel" to "jelly",
-        "jew" to "jewel",
-        "jou" to "journey",
-        "joy" to "joyful",
-        "jud" to "judge",
+        "inv" to "investigation",
+        "ily" to "iloveyou",
+        "ico" to "iconic",
+        "inj" to "injection",
+        "jpn" to "japan",
         "jui" to "juice",
-        "jun" to "jungle",
-        "juni" to "junior",
-        "jus" to "justice",
-        "jas" to "jasmine",
-        "jag" to "jaguar",
-        "jer" to "jersey",
-        "jig" to "jigsaw",
-        "jok" to "joking",
-        "jour" to "journal",
-        "jum" to "jumper",
-        "junc" to "junction",
-        "jol" to "jolly",
-        "joyo" to "joyous",
-        "jub" to "jubilee",
-        "jack" to "jackpot",
-        "jov" to "jovial",
-        "kit" to "kitchen",
-        "kin" to "kingdom",
-        "kitt" to "kitten",
-        "kno" to "knowledge",
-        "key" to "keyboard",
-        "kind" to "kindness",
-        "ket" to "kettle",
-        "kid" to "kidney",
-        "kan" to "kangaroo",
-        "kar" to "karate",
-        "kee" to "keeper",
-        "ker" to "kernel",
-        "kic" to "kicker",
-        "kidn" to "kidnap",
-        "kil" to "killer",
-        "kindl" to "kindly",
-        "kis" to "kisses",
-        "kni" to "knight",
-        "knit" to "knitting",
-        "knu" to "knuckle",
-        "koa" to "koala",
-        "kay" to "kayak",
-        "kine" to "kinetic",
-        "kos" to "kosher",
-        "kio" to "kiosk",
+        "jac" to "jacket",
+        "jud" to "judge",
+        "kee" to "keep",
+        "lov" to "love",
         "lem" to "lemon",
-        "lib" to "library",
-        "lau" to "laughter",
-        "lan" to "language",
-        "lap" to "laptop",
-        "lant" to "lantern",
-        "lea" to "leader",
-        "leg" to "legend",
-        "les" to "lesson",
-        "let" to "letter",
-        "libe" to "liberty",
-        "lig" to "lightning",
-        "liz" to "lizard",
-        "lov" to "lovely",
-        "luc" to "lucky",
-        "lug" to "luggage",
-        "lul" to "lullaby",
-        "lun" to "lunch",
-        "lux" to "luxury",
-        "lad" to "ladder",
-        "law" to "lawyer",
-        "lay" to "layer",
-        "leag" to "league",
-        "leat" to "leather",
-        "mag" to "magic",
-        "mon" to "monday",
-        "monk" to "monkey",
-        "mou" to "mountain",
-        "mor" to "morning",
-        "mot" to "mother",
-        "mus" to "muscle",
-        "musi" to "music",
-        "mys" to "mystery",
-        "mar" to "marble",
-        "mark" to "market",
-        "marv" to "marvelous",
-        "mas" to "master",
-        "mat" to "matter",
-        "mea" to "meadow",
-        "mel" to "melody",
-        "mem" to "memory",
-        "mes" to "message",
-        "mid" to "midnight",
-        "mir" to "miracle",
-        "mirr" to "mirror",
-        "mod" to "modern",
-        "mom" to "moment",
-        "mons" to "monster",
-        "moti" to "motion",
-        "mov" to "movie",
-        "nat" to "nature",
-        "nei" to "neighbor",
-        "net" to "network",
-        "not" to "nothing",
-        "nov" to "november",
-        "num" to "number",
-        "nur" to "nurse",
-        "nec" to "necklace",
-        "nee" to "needle",
-        "nep" to "nephew",
-        "ner" to "nervous",
-        "new" to "newspaper",
-        "nic" to "nickname",
-        "nob" to "noble",
-        "nor" to "normal",
-        "note" to "notebook",
-        "noti" to "notice",
-        "nove" to "novel",
-        "nuc" to "nuclear",
-        "nut" to "nutrition",
-        "nar" to "narrow",
-        "nati" to "national",
-        "nav" to "navigate",
-        "nea" to "nearby",
-        "neg" to "negative",
+        "loy" to "loyal",
+        "lipst" to "lipstick",
+        "mach" to "machine",
+        "mak" to "makeup",
+        "nic" to "nice",
         "ora" to "orange",
         "oce" to "ocean",
-        "oct" to "october",
-        "off" to "officer",
-        "opi" to "opinion",
-        "opp" to "opposite",
-        "orc" to "orchestra",
-        "ord" to "ordinary",
-        "org" to "organize",
-        "ori" to "original",
-        "ost" to "ostrich",
-        "out" to "outside",
-        "oxy" to "oxygen",
-        "oys" to "oyster",
-        "obv" to "obvious",
-        "occ" to "occasion",
-        "offe" to "offer",
-        "offi" to "office",
-        "oli" to "olive",
-        "ope" to "opera",
-        "opt" to "option",
-        "orb" to "orbit",
-        "orde" to "order",
-        "own" to "owner",
-        "outs" to "outstanding",
-        "ove" to "overcome",
-        "pin" to "pineapple",
-        "pap" to "paper",
-        "par" to "parrot",
-        "pea" to "peaceful",
-        "pen" to "penguin",
-        "per" to "perfect",
-        "pic" to "picture",
-        "pil" to "pillow",
-        "pla" to "planet",
-        "ple" to "pleasure",
-        "poc" to "pocket",
-        "pop" to "popular",
-        "pot" to "potato",
-        "pow" to "powerful",
-        "pra" to "practice",
-        "pre" to "precious",
-        "pret" to "pretty",
-        "pri" to "princess",
-        "pro" to "promise",
-        "puz" to "puzzle",
-        "pyr" to "pyramid",
-        "pac" to "package",
-        "pai" to "paint",
-        "pal" to "palace",
-        "pat" to "pattern",
-        "pep" to "pepper",
-        "que" to "queen",
-        "ques" to "question",
-        "qui" to "quiet",
-        "quic" to "quick",
-        "qua" to "quality",
-        "quar" to "quarter",
-        "quan" to "quantum",
-        "quo" to "quote",
-        "quil" to "quilt",
-        "quart" to "quartz",
-        "quiv" to "quiver",
-        "quickl" to "quickly",
-        "quie" to "quietly",
-        "quarr" to "quarrel",
-        "qual" to "qualify",
-        "quai" to "quaint",
-        "quer" to "query",
-        "queu" to "queue",
-        "quot" to "quotation",
-        "quen" to "quench",
-        "quak" to "quaker",
-        "quad" to "quadruple",
-        "rab" to "rabbit",
-        "rai" to "rainbow",
-        "rea" to "reality",
-        "rem" to "remember",
-        "res" to "restaurant",
-        "riv" to "river",
+        "ope" to "open",
+        "orn" to "ornament",
+        "owne" to "owner",
+        "pak" to "pakistan",
+        "psy" to "psycho",
+        "psyc" to "psychology",
+        "phi" to "philadelphia",
+        "pea" to "pearl",
+        "peo" to "people",
+        "perf" to "perfect",
+        "ple" to "please",
+        "pas" to "pass",
+        "pla" to "play",
+        "pep" to "pepsi",
+        "pum" to "pumpkin",
+        "peep" to "peeps",
+        "que" to "question",
+        "rea" to "really",
         "roc" to "rocket",
-        "rom" to "romantic",
-        "roo" to "rooster",
-        "rhy" to "rhythm",
-        "rec" to "record",
-        "ref" to "reflect",
-        "rel" to "release",
-        "rep" to "repeat",
-        "resp" to "respect",
-        "resu" to "result",
-        "ret" to "return",
-        "rew" to "reward",
-        "rob" to "robot",
-        "roy" to "royal",
-        "rub" to "rubber",
-        "run" to "running",
-        "rad" to "radio",
-        "rais" to "raisin",
-        "ran" to "ranger",
-        "rap" to "rapid",
-        "str" to "strawberry",
-        "sum" to "summer",
-        "sun" to "sunshine",
-        "sis" to "sister",
-        "smi" to "smile",
-        "spe" to "special",
-        "spi" to "spider",
-        "spir" to "spirit",
-        "stu" to "student",
-        "suc" to "success",
-        "sur" to "surprise",
-        "swe" to "sweater",
-        "sym" to "symbol",
-        "sap" to "sapphire",
-        "sat" to "saturday",
-        "sch" to "school",
-        "sci" to "science",
-        "sec" to "secret",
-        "sea" to "season",
-        "ser" to "serious",
-        "sha" to "shadow",
-        "sil" to "silver",
-        "sim" to "simple",
-        "sle" to "sleep",
-        "sno" to "snowman",
-        "sol" to "soldier",
-        "tom" to "tomato",
-        "tig" to "tiger",
-        "thu" to "thunder",
-        "tomo" to "tomorrow",
-        "tre" to "treasure",
-        "tru" to "trumpet",
-        "tue" to "tuesday",
-        "tur" to "turtle",
-        "twe" to "twelve",
-        "tab" to "table",
-        "tea" to "teacher",
-        "tel" to "telephone",
-        "tem" to "temple",
-        "ter" to "terrific",
-        "tha" to "thanks",
-        "the" to "theater",
-        "tho" to "thousand",
-        "tog" to "together",
-        "ton" to "tonight",
-        "tou" to "tourist",
-        "tra" to "travel",
-        "tri" to "triumph",
-        "tro" to "trouble",
-        "trus" to "trust",
-        "twi" to "twilight",
+        "supc" to "supercalifragilisticexpialidocious",
+        "sen" to "send",
+        "sente" to "sentence",
+        "supp" to "support",
+        "supe" to "superman",
+        "spe" to "speak",
+        "scr" to "screen",
+        "secu" to "security",
+        "toma" to "tomato",
+        "ther" to "there",
+        "tra" to "traffic",
+        "ukr" to "ukraine",
         "umb" to "umbrella",
-        "uni" to "unicorn",
-        "univ" to "universe",
-        "unif" to "uniform",
-        "uniq" to "unique",
-        "use" to "useful",
-        "usu" to "usually",
-        "uti" to "utility",
-        "ult" to "ultimate",
-        "una" to "unable",
-        "unc" to "uncle",
-        "und" to "under",
-        "unde" to "understand",
-        "unf" to "unfold",
-        "unh" to "unhappy",
-        "unio" to "union",
-        "unit" to "unite",
-        "unk" to "unknown",
-        "unl" to "unless",
-        "unlo" to "unlock",
-        "unt" to "until",
-        "unu" to "unusual",
         "upg" to "upgrade",
-        "ups" to "upstairs",
-        "urg" to "urgent",
-        "van" to "vanilla",
-        "vac" to "vacation",
-        "val" to "valley",
-        "vel" to "velvet",
-        "vic" to "victory",
-        "vil" to "village",
-        "vio" to "violet",
-        "viol" to "violin",
-        "vis" to "visitor",
-        "vol" to "volcano",
-        "volu" to "volume",
-        "voy" to "voyage",
-        "vib" to "vibrant",
-        "veh" to "vehicle",
-        "veg" to "vegetable",
-        "ven" to "venture",
-        "ver" to "version",
-        "ves" to "vessel",
-        "vet" to "veteran",
+        "upl" to "upload",
+        "upd" to "update",
         "vid" to "video",
-        "vin" to "vintage",
-        "vir" to "virtual",
-        "visi" to "vision",
-        "vit" to "vitamin",
-        "viv" to "vivid",
-        "wat" to "watermelon",
-        "won" to "wonderful",
-        "wate" to "waterfall",
-        "wea" to "weather",
-        "wed" to "wedding",
-        "wel" to "welcome",
-        "wes" to "western",
-        "whi" to "whisper",
-        "wil" to "wildlife",
-        "win" to "window",
-        "wint" to "winter",
-        "wis" to "wisdom",
-        "wiz" to "wizard",
-        "wom" to "woman",
-        "wor" to "worker",
-        "worl" to "world",
-        "worr" to "worry",
-        "wond" to "wonder",
-        "wal" to "wallet",
-        "war" to "warrior",
-        "weal" to "wealth",
-        "wee" to "weekend",
-        "whis" to "whistle",
-        "will" to "willing",
-        "winn" to "winner",
+        "voi" to "voice",
+        "ver" to "version",
+        "wor" to "world",
+        "wrd" to "word",
+        "welc" to "welcome",
+        "watc" to "watch",
+        "witc" to "witch",
+        "wate" to "water",
+        "wai" to "waiting",
+        "whate" to "whatever",
         "xyl" to "xylophone",
-        "xen" to "xenon",
-        "xer" to "xerox",
-        "xeni" to "xenial",
-        "xeno" to "xenophobia",
-        "xyle" to "xylem",
-        "xys" to "xyster",
-        "xyli" to "xylitol",
-        "xero" to "xerophyte",
-        "xan" to "xanthan",
-        "xeb" to "xebec",
-        "xenol" to "xenolith",
-        "xylo" to "xylograph",
-        "xyst" to "xystus",
-        "xeri" to "xeric",
-        "xylos" to "xylose",
-        "xip" to "xiphoid",
-        "xant" to "xanthic",
-        "xeros" to "xerosis",
-        "xylen" to "xylene",
-        "xenog" to "xenogamy",
+        "xen" to "xenoverse",
+        "yout" to "youtube",
         "yel" to "yellow",
-        "yes" to "yesterday",
-        "yog" to "yogurt",
-        "you" to "youngster",
-        "yea" to "yearly",
-        "year" to "yearning",
-        "yac" to "yacht",
-        "yearb" to "yearbook",
-        "yell" to "yelling",
-        "yod" to "yodel",
-        "yon" to "yonder",
-        "youn" to "younger",
-        "yout" to "youth",
-        "yum" to "yummy",
-        "yello" to "yellowish",
-        "yie" to "yielding",
-        "yip" to "yippee",
-        "your" to "yourself",
-        "youthf" to "youthful",
-        "yar" to "yardstick",
-        "yeo" to "yeoman",
+        "youn" to "young",
         "zeb" to "zebra",
-        "zip" to "zipper",
-        "zod" to "zodiac",
-        "zom" to "zombie",
-        "zea" to "zealous",
-        "zen" to "zenith",
-        "zep" to "zephyr",
-        "zig" to "zigzag",
-        "zes" to "zesty",
-        "zir" to "zircon",
-        "zoo" to "zoology",
-        "zuc" to "zucchini",
-        "zepp" to "zeppelin",
         "zil" to "zillion",
-        "zin" to "zinnia",
-        "zeal" to "zealot",
-        "zon" to "zoning",
-        "zona" to "zonal",
-        "zest" to "zesting",
-        "zap" to "zapping",
-        "zipl" to "zipline",
-        "zer" to "zeroing",
-        "zestf" to "zestful",
-        "zodi" to "zodiacal",
-        "zoom" to "zoomed"
+        "beca" to "because",
+        "beau" to "beautiful",
+        "diffe" to "different",
+        "evry" to "everything",
+        "tomo" to "tomorrow",
+        "tonig" to "tonight",
+        "yest" to "yesterday",
+        "impor" to "important",
+        "somet" to "sometimes",
+        "smth" to "something",
+        "anyt" to "anything",
+        "noth" to "nothing",
+        "frien" to "friend",
+        "cong" to "congratulations",
+        "morni" to "morning",
+        "eveni" to "evening",
+        "aftern" to "afternoon",
+        "hosp" to "hospital",
+        "inte" to "international",
+        "rela" to "relationship",
+        "oppo" to "opportunity",
+        "resp" to "responsibility",
+        "wond" to "wonderful",
+        "defi" to "definitely",
+        "abso" to "absolutely",
+        "unfo" to "unfortunately",
+        "actu" to "actually",
+        "proba" to "probably",
+        "poss" to "possible",
+        "impo" to "impossible",
+        "unde" to "understand",
+        "reme" to "remember",
+        "toge" to "together",
+        "alre" to "already",
+        "anyw" to "anyway",
+        "univ" to "university",
+        "deve" to "development",
+        "envi" to "environment",
+        "educ" to "education",
+        "techn" to "technology",
+        "busi" to "business",
+        "compa" to "company",
+        "cust" to "customer",
+        "addr" to "address",
+        "passw" to "password",
+        "usern" to "username",
+        "msg" to "message",
+        "notif" to "notification",
+        "downl" to "download",
+        "subs" to "subscribe",
+        "insta" to "instagram",
+        "faceb" to "facebook",
+        "whatsa" to "whatsapp",
+        "tele" to "telegram",
+        "tikt" to "tiktok",
+        "gma" to "gmail",
+        "andr" to "android",
+        "indi" to "india",
+        "kara" to "karachi",
+        "laho" to "lahore",
+        "isla" to "islamabad",
+        "assa" to "assalamualaikum",
+        "insh" to "inshallah",
+        "masha" to "mashallah",
+        "alha" to "alhamdulillah",
+        "thanf" to "thankful",
+        "sinc" to "sincerely",
+        "regar" to "regards",
+        "meeti" to "meeting",
+        "appo" to "appointment",
+        "birt" to "birthday",
+        "cele" to "celebration"
     )
+
+    // ---------- User ke apne (custom) words ----------
+    private const val PREFS = "auto_words_custom"
+    private const val KEY = "words"
+    private val custom = LinkedHashMap<String, String>()
+
+    // App/keyboard start hote waqt ek baar call karo (panel banate waqt bhi hota hai)
+    fun init(context: Context) {
+        custom.clear()
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, "") ?: ""
+        raw.split("\n").forEach { line ->
+            val p = line.split("=", limit = 2)
+            if (p.size == 2 && p[0].isNotEmpty() && p[1].isNotEmpty()) custom[p[0]] = p[1]
+        }
+    }
+
+    private fun save(context: Context) {
+        val raw = custom.entries.joinToString("\n") { "${it.key}=${it.value}" }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, raw).apply()
+    }
+
+    // Keyboard mein shortcut dhoondhne ke liye AutoWords.MAP[x] ki jagah ye use karo.
+    // Custom word pehle check hota hai, phir built-in.
+    fun lookup(shortcut: String): String? = custom[shortcut] ?: MAP[shortcut]
+
+    // Error message return karta hai, sab theek ho to null
+    fun addCustom(context: Context, shortcut: String, word: String): String? {
+        val s = shortcut.trim()
+        val w = word.trim()
+        if (s.isEmpty() || w.isEmpty()) return "Shortcut aur word dono likho"
+        if (!s.matches(Regex("[a-z]+"))) return "Shortcut sirf small letters a-z mein hona chahiye"
+        if (w.contains("\n")) return "Word mein nayi line nahi ho sakti"
+        custom[s] = w
+        save(context)
+        return null
+    }
+
+    fun removeCustom(context: Context, shortcut: String) {
+        custom.remove(shortcut)
+        save(context)
+    }
+
+    fun customList(): List<Pair<String, String>> = custom.toList().sortedBy { it.first }
+
+    // Panel mein dikhane ke liye: pehle custom, phir built-in (A-Z)
+    val LIST: List<Pair<String, String>>
+        get() = customList() + MAP.filterKeys { !custom.containsKey(it) }
+            .toList().sortedBy { it.first }
+
+    // Arrow icon par click karne par jo panel khulega, usse yahan se banao.
+    // onPick: kisi row par tap karne par woh word type ho jayega.
+    fun buildShortcutPanel(context: Context, onPick: (String) -> Unit): View {
+        init(context)  // taaki naye add kiye hue words dikhein
+        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+        // Sabse upar: apne words add karne ka button
+        list.addView(TextView(context).apply {
+            text = "➕  Apne words add karo"
+            textSize = 16f
+            setTextColor(Color.parseColor("#4FC3F7"))
+            setPadding(32, 24, 32, 24)
+            setOnClickListener {
+                context.startActivity(
+                    Intent(context, CustomWordsActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        })
+
+        val customKeys = custom.keys
+        LIST.forEach { (shortcut, word) ->
+            list.addView(TextView(context).apply {
+                text = if (shortcut in customKeys) "★ $shortcut  →  $word" else "$shortcut  →  $word"
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                setPadding(32, 20, 32, 20)
+                gravity = Gravity.START
+                setOnClickListener { onPick(word) }
+            })
+        }
+
+        return ScrollView(context).apply {
+            addView(list)
+            setBackgroundColor(Color.parseColor("#222222"))
+        }
+    }
+}
+
+// App ke andar ka section: yahan user apne shortcuts add/delete kar sakta hai.
+// AndroidManifest.xml mein <activity android:name=".CustomWordsActivity" android:exported="false"/> zaroor add karo.
+class CustomWordsActivity : Activity() {
+
+    private lateinit var listBox: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AutoWords.init(this)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 60, 40, 40)
+        }
+
+        root.addView(TextView(this).apply {
+            text = "Apne Auto Words"
+            textSize = 22f
+        })
+
+        val shortcutInput = EditText(this).apply {
+            hint = "Shortcut (small letters, jaise: hw)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val wordInput = EditText(this).apply {
+            hint = "Poora word (jaise: homework)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val addBtn = Button(this).apply { text = "Add karo" }
+
+        root.addView(shortcutInput)
+        root.addView(wordInput)
+        root.addView(addBtn)
+
+        listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(ScrollView(this).apply { addView(listBox) })
+
+        addBtn.setOnClickListener {
+            val err = AutoWords.addCustom(
+                this, shortcutInput.text.toString(), wordInput.text.toString()
+            )
+            if (err != null) {
+                Toast.makeText(this, err, Toast.LENGTH_SHORT).show()
+            } else {
+                shortcutInput.text.clear()
+                wordInput.text.clear()
+                refresh()
+            }
+        }
+
+        setContentView(root)
+        refresh()
+    }
+
+    private fun refresh() {
+        listBox.removeAllViews()
+        val items = AutoWords.customList()
+        if (items.isEmpty()) {
+            listBox.addView(TextView(this).apply {
+                text = "Abhi koi apna word nahi hai."
+                setPadding(0, 30, 0, 30)
+            })
+            return
+        }
+        items.forEach { (shortcut, word) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 16, 0, 16)
+            }
+            row.addView(TextView(this).apply {
+                text = "$shortcut  →  $word"
+                textSize = 16f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(Button(this).apply {
+                text = "Delete"
+                setOnClickListener {
+                    AutoWords.removeCustom(this@CustomWordsActivity, shortcut)
+                    refresh()
+                }
+            })
+            listBox.addView(row)
+        }
+    }
 }
