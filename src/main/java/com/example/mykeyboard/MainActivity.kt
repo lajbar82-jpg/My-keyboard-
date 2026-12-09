@@ -4,9 +4,13 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -23,14 +27,19 @@ import android.widget.TextView
 
 // This screen saves into the same settings file ("kb") that MyKeyboardService reads.
 // After changing settings, tap a text box again and the keyboard will pick up the new settings.
+// Design: Neon Glass (purple glow)
 class MainActivity : Activity() {
 
     private lateinit var prefs: SharedPreferences
 
-    private val cBg = Color.parseColor("#0E1116")
-    private val cCard = Color.parseColor("#1D2129")
-    private val cGreen = Color.parseColor("#2EE89A")
-    private val cMuted = Color.parseColor("#8A93A3")
+    // ---- Neon Glass colors ----
+    private val cBg = Color.parseColor("#140D2E")
+    private val cCard = Color.parseColor("#1FFFFFFF")       // see-through white = glass
+    private val cStroke = Color.parseColor("#59C77DFF")     // soft purple glow border
+    private val cAccent = Color.parseColor("#C77DFF")       // purple
+    private val cAccent2 = Color.parseColor("#5EE7FF")      // cyan
+    private val cMuted = Color.parseColor("#B9A7E0")
+    private val cOff = Color.parseColor("#3A2F5C")
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -39,14 +48,31 @@ class MainActivity : Activity() {
         cornerRadius = dp(r).toFloat()
     }
 
+    // Glass card with glowing border
+    private fun glass(r: Int) = GradientDrawable().apply {
+        setColor(cCard)
+        cornerRadius = dp(r).toFloat()
+        setStroke(dp(1), cStroke)
+    }
+
+    private fun pageBackground() = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(Color.parseColor("#3A1F7A"), Color.parseColor("#140D2E"), Color.parseColor("#0A0716"))
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("kb", Context.MODE_PRIVATE)
+        try {
+            window.statusBarColor = Color.parseColor("#3A1F7A")
+            window.navigationBarColor = Color.parseColor("#0A0716")
+        } catch (e: Throwable) {
+        }
 
         // ---- Lock: the rest of the app stays closed until the code is entered ----
         if (!LicenseLock.isUnlocked(this)) {
             setContentView(ScrollView(this).apply {
-                setBackgroundColor(cBg)
+                background = pageBackground()
                 addView(lockScreen())
             })
             return
@@ -55,26 +81,21 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(28), dp(16), dp(32))
+            setPadding(dp(16), dp(44), dp(16), dp(36))
         }
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(cBg)
+            background = pageBackground()
             addView(root)
         }
 
-        root.addView(TextView(this).apply {
-            text = "6r TYPING"
-            textSize = 28f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-        })
+        root.addView(neonTitle("6r TYPING", 34f))
         root.addView(TextView(this).apply {
             text = "6r DOLLAR"
             textSize = 13f
-            letterSpacing = 0.2f
+            letterSpacing = 0.25f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(cGreen)
-            setPadding(0, dp(4), 0, 0)
+            setTextColor(cAccent)
+            setPadding(dp(2), dp(4), 0, 0)
         })
 
         // ---- Quick setup ----
@@ -93,6 +114,9 @@ class MainActivity : Activity() {
         // ---- Keyboard features ----
         root.addView(section("02 • KEYBOARD FEATURES"))
         root.addView(switchRow("Auto Words (shortcut to full word)", "words_on", false))
+        root.addView(card("Apne Auto Words", "Apne shortcuts add ya delete karo.") {
+            startActivity(Intent(this, CustomWordsActivity::class.java))
+        })
         root.addView(switchRow("iPhone drop (bottom key sends; OFF = Enter)", "iphone_drop", true))
         root.addView(switchRow("New Keyboard (numeric layout)", "new_kb", false))
         root.addView(note("Auto Nums, Auto Alpha, Speed Based and Set send position are in the ⚙ menu at the top left of the keyboard."))
@@ -120,6 +144,9 @@ class MainActivity : Activity() {
             setHintTextColor(cMuted)
             setTextColor(Color.WHITE)
             minLines = 3
+            gravity = Gravity.TOP
+            background = glass(16)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
         })
 
         // ---- Reset (only the settings above, the Send settings are left alone) ----
@@ -140,14 +167,9 @@ class MainActivity : Activity() {
     private fun lockScreen(): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(48), dp(20), dp(32))
+            setPadding(dp(20), dp(64), dp(20), dp(32))
         }
-        box.addView(TextView(this).apply {
-            text = "6r TYPING 🔒"
-            textSize = 26f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-        })
+        box.addView(neonTitle("6r TYPING 🔒", 30f))
         box.addView(TextView(this).apply {
             text = "Tap \"Request code\" first, then enter the code you receive below.\n\nDevice ID: ${LicenseLock.deviceId(this@MainActivity)}"
             textSize = 15f
@@ -176,6 +198,11 @@ class MainActivity : Activity() {
             setHintTextColor(cMuted)
             setTextColor(Color.WHITE)
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            background = glass(14)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).also { it.setMargins(0, dp(10), 0, dp(6)) }
         }
         box.addView(codeBox)
         box.addView(button("Unlock") {
@@ -204,12 +231,27 @@ class MainActivity : Activity() {
         return box
     }
 
+    // Big title with a purple to cyan gradient
+    private fun neonTitle(text: String, size: Float) = TextView(this).apply {
+        this.text = text
+        textSize = size
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
+        try {
+            paint.shader = LinearGradient(
+                0f, 0f, dp(230).toFloat(), 0f,
+                intArrayOf(cAccent, cAccent2), null, Shader.TileMode.CLAMP
+            )
+        } catch (e: Throwable) {
+        }
+    }
+
     private fun section(title: String) = TextView(this).apply {
         text = title
-        textSize = 14f
-        letterSpacing = 0.15f
+        textSize = 13f
+        letterSpacing = 0.18f
         typeface = Typeface.DEFAULT_BOLD
-        setTextColor(cGreen)
+        setTextColor(cAccent)
         setPadding(dp(4), dp(28), 0, dp(8))
     }
 
@@ -217,7 +259,7 @@ class MainActivity : Activity() {
         this.text = text
         textSize = 16f
         setTextColor(Color.WHITE)
-        setPadding(0, dp(12), 0, dp(4))
+        setPadding(dp(4), dp(12), 0, dp(4))
     }
 
     private fun note(text: String) = TextView(this).apply {
@@ -227,26 +269,28 @@ class MainActivity : Activity() {
         setPadding(dp(4), dp(8), 0, 0)
     }
 
-    // Green rounded button
+    // Purple to cyan rounded button
     private fun button(label: String, onClick: () -> Unit) = TextView(this).apply {
         text = label
         textSize = 16f
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
-        setTextColor(Color.parseColor("#0B1F16"))
-        background = round(cGreen, 14)
+        setTextColor(Color.parseColor("#1E1033"))
+        background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(cAccent, cAccent2)
+        ).apply { cornerRadius = dp(14).toFloat() }
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
         ).also { it.setMargins(0, dp(6), 0, dp(6)) }
         setOnClickListener { onClick() }
     }
 
-    // Dark card with a title, a description and an arrow
+    // Glass card with a title, a description and an arrow
     private fun card(title: String, desc: String, onClick: () -> Unit): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = round(cCard, 16)
+            background = glass(20)
             setPadding(dp(16), dp(14), dp(12), dp(14))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -274,9 +318,11 @@ class MainActivity : Activity() {
             text = "›"
             textSize = 22f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = round(Color.parseColor("#2A2F3A"), 10)
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(34)).also { it.setMargins(dp(8), 0, 0, 0) }
+            setTextColor(Color.parseColor("#1E1033"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR, intArrayOf(cAccent, cAccent2)
+            ).apply { cornerRadius = dp(12).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(36)).also { it.setMargins(dp(8), 0, 0, 0) }
         })
         return row
     }
@@ -285,11 +331,18 @@ class MainActivity : Activity() {
         text = label
         textSize = 16f
         setTextColor(Color.WHITE)
-        background = round(cCard, 14)
-        setPadding(dp(16), dp(12), dp(16), dp(12))
+        background = glass(18)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).also { it.setMargins(0, dp(4), 0, dp(4)) }
+        ).also { it.setMargins(0, dp(5), 0, dp(5)) }
+        if (Build.VERSION.SDK_INT >= 23) {
+            val states = arrayOf(
+                intArrayOf(android.R.attr.state_checked), intArrayOf()
+            )
+            thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, Color.parseColor("#D9D2EE")))
+            trackTintList = ColorStateList(states, intArrayOf(cAccent, cOff))
+        }
         isChecked = prefs.getBoolean(key, def)
         setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean(key, checked).apply()
@@ -301,7 +354,11 @@ class MainActivity : Activity() {
     ): LinearLayout {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(12), dp(4), dp(12))
+            background = glass(18)
+            setPadding(dp(16), dp(14), dp(16), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).also { it.setMargins(0, dp(5), 0, dp(5)) }
         }
         val cur = prefs.getInt(key, def).coerceIn(lo, hi)
         val tv = TextView(this).apply {
@@ -312,6 +369,10 @@ class MainActivity : Activity() {
         val sb = SeekBar(this).apply {
             max = hi - lo
             progress = cur - lo
+            if (Build.VERSION.SDK_INT >= 21) {
+                progressTintList = ColorStateList.valueOf(cAccent)
+                thumbTintList = ColorStateList.valueOf(cAccent2)
+            }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
                     val v = p + lo
@@ -327,19 +388,33 @@ class MainActivity : Activity() {
         return box
     }
 
-    // Theme names match the ones inside the keyboard (index 0 to 7)
+    // Theme names match the ones inside the keyboard (index 0 to 8). Neon Glass is the default (8).
     private fun themeRow(): RadioGroup {
-        val names = listOf("Dark", "Light", "AMOLED", "Ocean", "Purple", "Forest", "Rose", "Sunset")
+        val names = listOf("Dark", "Light", "AMOLED", "Ocean", "Purple", "Forest", "Rose", "Sunset", "Neon")
         val ids = names.map { View.generateViewId() }
-        val rg = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        val rg = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            background = glass(18)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).also { it.setMargins(0, dp(5), 0, dp(5)) }
+        }
         names.forEachIndexed { i, n ->
             rg.addView(RadioButton(this).apply {
                 text = n
+                textSize = 16f
                 setTextColor(Color.WHITE)
                 id = ids[i]
+                if (Build.VERSION.SDK_INT >= 21) {
+                    buttonTintList = ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                        intArrayOf(cAccent, cMuted)
+                    )
+                }
             })
         }
-        rg.check(ids[prefs.getInt("theme", 0).coerceIn(0, names.size - 1)])
+        rg.check(ids[prefs.getInt("theme", 8).coerceIn(0, names.size - 1)])
         rg.setOnCheckedChangeListener { _, checkedId ->
             val idx = ids.indexOf(checkedId)
             if (idx >= 0) prefs.edit().putInt("theme", idx).apply()
