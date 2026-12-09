@@ -9,6 +9,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.Toast
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -259,7 +260,7 @@ object AutoWords {
         list.addView(TextView(context).apply {
             text = "➕  Apne words add karo"
             textSize = 16f
-            setTextColor(Color.parseColor("#4FC3F7"))
+            setTextColor(Color.parseColor("#C77DFF"))
             setPadding(32, 24, 32, 24)
             setOnClickListener {
                 context.startActivity(
@@ -283,16 +284,49 @@ object AutoWords {
 
         return ScrollView(context).apply {
             addView(list)
-            setBackgroundColor(Color.parseColor("#222222"))
+            setBackgroundColor(Color.parseColor("#140D2E"))
         }
     }
 }
 
-// App ke andar ka section: yahan user apne shortcuts add/delete kar sakta hai.
+// App ke andar ka section (Neon Glass theme): yahan user apne shortcuts add/delete kar sakta hai.
 // AndroidManifest.xml mein <activity android:name=".CustomWordsActivity" android:exported="false"/> zaroor add karo.
 class CustomWordsActivity : Activity() {
 
+    private val N_BG = Color.parseColor("#140D2E")
+    private val N_CARD = Color.parseColor("#2A1F4D")
+    private val N_ACCENT = Color.parseColor("#C77DFF")
+    private val N_MUTED = Color.parseColor("#B9A7E0")
+
     private lateinit var listBox: LinearLayout
+
+    private fun d(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun card(color: Int, radius: Int = 14): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = d(radius).toFloat()
+            setStroke(d(1), Color.parseColor("#59C77DFF"))
+        }
+
+    private fun styleInput(e: EditText) {
+        e.setTextColor(Color.WHITE)
+        e.setHintTextColor(N_MUTED)
+        e.background = card(N_CARD)
+        e.setPadding(d(14), d(12), d(14), d(12))
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.setMargins(0, d(6), 0, d(6))
+        e.layoutParams = lp
+    }
+
+    private fun styleButton(b: Button, accent: Boolean) {
+        b.isAllCaps = false
+        b.setTextColor(if (accent) Color.parseColor("#1E1033") else Color.WHITE)
+        b.background = if (accent) GradientDrawable().apply {
+            setColor(N_ACCENT)
+            cornerRadius = d(14).toFloat()
+        } else card(Color.parseColor("#3A2F5C"))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -300,12 +334,22 @@ class CustomWordsActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 60, 40, 40)
+            setPadding(d(18), d(40), d(18), d(18))
+            setBackgroundColor(N_BG)
         }
 
         root.addView(TextView(this).apply {
+            text = "6r DOLLAR"
+            textSize = 12f
+            letterSpacing = 0.2f
+            setTextColor(N_ACCENT)
+        })
+        root.addView(TextView(this).apply {
             text = "Apne Auto Words"
-            textSize = 22f
+            textSize = 28f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, d(10))
         })
 
         val shortcutInput = EditText(this).apply {
@@ -316,7 +360,10 @@ class CustomWordsActivity : Activity() {
             hint = "Poora word (jaise: homework)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
+        styleInput(shortcutInput)
+        styleInput(wordInput)
         val addBtn = Button(this).apply { text = "Add karo" }
+        styleButton(addBtn, true)
 
         root.addView(shortcutInput)
         root.addView(wordInput)
@@ -348,22 +395,30 @@ class CustomWordsActivity : Activity() {
         if (items.isEmpty()) {
             listBox.addView(TextView(this).apply {
                 text = "Abhi koi apna word nahi hai."
-                setPadding(0, 30, 0, 30)
+                setTextColor(N_MUTED)
+                setPadding(0, d(24), 0, d(24))
             })
             return
         }
         items.forEach { (shortcut, word) ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 16, 0, 16)
+                gravity = Gravity.CENTER_VERTICAL
+                background = card(N_CARD)
+                setPadding(d(14), d(8), d(8), d(8))
+                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                lp.setMargins(0, d(5), 0, d(5))
+                layoutParams = lp
             }
             row.addView(TextView(this).apply {
                 text = "$shortcut  →  $word"
                 textSize = 16f
+                setTextColor(Color.WHITE)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             row.addView(Button(this).apply {
                 text = "Delete"
+                styleButton(this, false)
                 setOnClickListener {
                     AutoWords.removeCustom(this@CustomWordsActivity, shortcut)
                     refresh()
