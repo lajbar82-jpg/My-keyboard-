@@ -4,12 +4,14 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputMethodManager
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -19,84 +21,110 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 
-// Ye screen keyboard ki wahi settings file ("kb") me save karti hai jise MyKeyboardService padhta hai.
-// Settings badalne ke baad kisi text box par dobara tap karein, keyboard naye settings utha lega.
+// This screen saves into the same settings file ("kb") that MyKeyboardService reads.
+// After changing settings, tap a text box again and the keyboard will pick up the new settings.
 class MainActivity : Activity() {
 
     private lateinit var prefs: SharedPreferences
 
+    private val cBg = Color.parseColor("#0E1116")
+    private val cCard = Color.parseColor("#1D2129")
+    private val cGreen = Color.parseColor("#2EE89A")
+    private val cMuted = Color.parseColor("#8A93A3")
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun round(color: Int, r: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(r).toFloat()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("kb", Context.MODE_PRIVATE)
 
-        // ---- Lock: code daale bina baaki app nahi khulti ----
+        // ---- Lock: the rest of the app stays closed until the code is entered ----
         if (!LicenseLock.isUnlocked(this)) {
-            setContentView(ScrollView(this).apply { addView(lockScreen()) })
+            setContentView(ScrollView(this).apply {
+                setBackgroundColor(cBg)
+                addView(lockScreen())
+            })
             return
         }
         LicenseLock.recheck(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(24), dp(16), dp(32))
+            setPadding(dp(16), dp(28), dp(16), dp(32))
         }
-        val scroll = ScrollView(this).apply { addView(root) }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(cBg)
+            addView(root)
+        }
 
         root.addView(TextView(this).apply {
-            text = "6r Keyboard"
-            textSize = 26f
+            text = "6r TYPING"
+            textSize = 28f
             typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        })
+        root.addView(TextView(this).apply {
+            text = "6r DOLLAR"
+            textSize = 13f
+            letterSpacing = 0.2f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(cGreen)
+            setPadding(0, dp(4), 0, 0)
         })
 
-        // ---- Setup ----
-        root.addView(section("Setup"))
-        root.addView(button("1. Keyboard Enable karo") {
+        // ---- Quick setup ----
+        root.addView(section("01 • QUICK SETUP"))
+        root.addView(card("Enable Keyboard", "Allow 6r Typing in Android input settings.") {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         })
-        root.addView(button("2. Keyboard Select karo") {
+        root.addView(card("Choose Keyboard", "Select 6r Typing as your current keyboard.") {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showInputMethodPicker()
         })
-        root.addView(button("3. Accessibility ON karo (Send ke liye)") {
+        root.addView(card("Enable Accessibility", "Needed for the Send position and Send actions.") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
 
+        // ---- Keyboard features ----
+        root.addView(section("02 • KEYBOARD FEATURES"))
+        root.addView(switchRow("Auto Words (shortcut to full word)", "words_on", false))
+        root.addView(switchRow("iPhone drop (bottom key sends; OFF = Enter)", "iphone_drop", true))
+        root.addView(switchRow("New Keyboard (numeric layout)", "new_kb", false))
+        root.addView(note("Auto Nums, Auto Alpha, Speed Based and Set send position are in the ⚙ menu at the top left of the keyboard."))
+
         // ---- Typing ----
-        root.addView(section("Typing"))
-        root.addView(switchRow("Vibration (key dabane par)", "vibrate", false))
+        root.addView(section("03 • TYPING"))
+        root.addView(switchRow("Vibration (on key press)", "vibrate", false))
         root.addView(seekRow("Vibration strength", "vibrate_ms", 5, 50, 15, " ms"))
-        root.addView(switchRow("Key sound (phone ki touch sounds ON honi chahiye)", "sound", false))
-        root.addView(switchRow("Key popup (dabi hui key bada dikhe)", "popup", false))
-        root.addView(switchRow("Auto-capitalization (sentence ka pehla akshar bada)", "auto_cap", true))
-        root.addView(switchRow("Double space par full stop", "double_space", true))
+        root.addView(switchRow("Key sound (phone touch sounds must be ON)", "sound", false))
+        root.addView(switchRow("Key popup (pressed key shown larger)", "popup", false))
+        root.addView(switchRow("Auto-capitalization (first letter of a sentence)", "auto_cap", true))
+        root.addView(switchRow("Double space inserts a full stop", "double_space", true))
 
         // ---- Layout ----
-        root.addView(section("Layout"))
-        root.addView(switchRow("Number row dikhao (letters ke upar 1 2 3 ... 0)", "number_row", false))
+        root.addView(section("04 • MAKE IT YOURS"))
+        root.addView(switchRow("Number row (1 2 3 ... 0 above the letters)", "number_row", false))
         root.addView(seekRow("Keyboard height", "key_h", 36, 70, 52, " dp"))
         root.addView(label("Theme"))
         root.addView(themeRow())
 
         // ---- Test box ----
-        root.addView(section("Test box"))
+        root.addView(section("05 • TEST BOX"))
         root.addView(EditText(this).apply {
-            hint = "Yahan type karke keyboard check karo"
+            hint = "Type here to test the keyboard"
+            setHintTextColor(cMuted)
+            setTextColor(Color.WHITE)
             minLines = 3
         })
 
-        // ---- Note ----
-        root.addView(TextView(this).apply {
-            text = "Send, Auto send aur Auto Click Spot ki settings keyboard ke andar upar bayen taraf wale ⚙ icon se milti hain."
-            textSize = 13f
-            alpha = 0.7f
-            setPadding(0, dp(24), 0, 0)
-        })
-
-        // ---- Reset (sirf upar ki settings, Send wali settings nahi chhedta) ----
-        root.addView(section("Reset"))
-        root.addView(button("Upar ki settings reset karo") {
+        // ---- Reset (only the settings above, the Send settings are left alone) ----
+        root.addView(section("06 • RESET"))
+        root.addView(card("Reset settings above", "Restores typing and layout defaults.") {
             prefs.edit()
                 .remove("vibrate").remove("vibrate_ms").remove("sound").remove("popup")
                 .remove("auto_cap").remove("double_space").remove("number_row")
@@ -108,60 +136,65 @@ class MainActivity : Activity() {
         setContentView(scroll)
     }
 
-    // ---- Lock screen: Code mangwao, phir code daalo ----
+    // ---- Lock screen: request a code, then enter it ----
     private fun lockScreen(): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(48), dp(20), dp(32))
         }
         box.addView(TextView(this).apply {
-            text = "6r Keyboard 🔒"
+            text = "6r TYPING 🔒"
             textSize = 26f
             typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
         })
         box.addView(TextView(this).apply {
-            text = "Pehle \"Code mangwao\" dabao, phir jo code mile wo neeche daalo.\n\nDevice ID: ${LicenseLock.deviceId(this@MainActivity)}"
+            text = "Tap \"Request code\" first, then enter the code you receive below.\n\nDevice ID: ${LicenseLock.deviceId(this@MainActivity)}"
             textSize = 15f
+            setTextColor(cMuted)
             setPadding(0, dp(16), 0, dp(16))
         })
         val status = TextView(this).apply {
             textSize = 15f
+            setTextColor(Color.WHITE)
             setPadding(0, dp(12), 0, dp(12))
         }
-        box.addView(button("Code mangwao") {
-            status.text = "Request bhej raha hoon..."
+        box.addView(button("Request code") {
+            status.text = "Sending request..."
             LicenseLock.requestCode(this) { r ->
                 runOnUiThread {
                     status.text = when (r) {
-                        "SENT" -> "Request bhej di. Ab code maango aur neeche daalo."
-                        "BLOCKED" -> "Ye device block hai."
-                        else -> "Internet ya server ki dikkat. Dobara try karo."
+                        "SENT" -> "Request sent. Now ask for the code and enter it below."
+                        "BLOCKED" -> "This device is blocked."
+                        else -> "Internet or server problem. Please try again."
                     }
                 }
             }
         })
         val codeBox = EditText(this).apply {
-            hint = "Code yahan daalo"
+            hint = "Enter code here"
+            setHintTextColor(cMuted)
+            setTextColor(Color.WHITE)
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
         }
         box.addView(codeBox)
         box.addView(button("Unlock") {
             val c = codeBox.text.toString().trim()
             if (c.isEmpty()) {
-                status.text = "Pehle code daalo"
+                status.text = "Enter the code first"
                 return@button
             }
-            status.text = "Check ho raha hai..."
+            status.text = "Checking..."
             LicenseLock.verify(this, c) { ok, r ->
                 runOnUiThread {
                     if (ok) {
                         recreate()
                     } else {
                         status.text = when (r) {
-                            "WAIT" -> "Bahut galat try ho gaye. Thodi der baad try karo."
-                            "BLOCKED" -> "Ye device block hai."
-                            "ERR" -> "Internet ya server ki dikkat."
-                            else -> "Galat code."
+                            "WAIT" -> "Too many wrong attempts. Try again later."
+                            "BLOCKED" -> "This device is blocked."
+                            "ERR" -> "Internet or server problem."
+                            else -> "Wrong code."
                         }
                     }
                 }
@@ -173,27 +206,91 @@ class MainActivity : Activity() {
 
     private fun section(title: String) = TextView(this).apply {
         text = title
-        textSize = 18f
+        textSize = 14f
+        letterSpacing = 0.15f
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(0, dp(28), 0, dp(8))
+        setTextColor(cGreen)
+        setPadding(dp(4), dp(28), 0, dp(8))
     }
 
     private fun label(text: String) = TextView(this).apply {
         this.text = text
         textSize = 16f
+        setTextColor(Color.WHITE)
         setPadding(0, dp(12), 0, dp(4))
     }
 
-    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+    private fun note(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        setTextColor(cMuted)
+        setPadding(dp(4), dp(8), 0, 0)
+    }
+
+    // Green rounded button
+    private fun button(label: String, onClick: () -> Unit) = TextView(this).apply {
         text = label
+        textSize = 16f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setTextColor(Color.parseColor("#0B1F16"))
+        background = round(cGreen, 14)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+        ).also { it.setMargins(0, dp(6), 0, dp(6)) }
         setOnClickListener { onClick() }
+    }
+
+    // Dark card with a title, a description and an arrow
+    private fun card(title: String, desc: String, onClick: () -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = round(cCard, 16)
+            setPadding(dp(16), dp(14), dp(12), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).also { it.setMargins(0, dp(6), 0, dp(6)) }
+            setOnClickListener { onClick() }
+        }
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        texts.addView(TextView(this).apply {
+            text = title
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        })
+        texts.addView(TextView(this).apply {
+            text = desc
+            textSize = 14f
+            setTextColor(cMuted)
+            setPadding(0, dp(4), 0, 0)
+        })
+        row.addView(texts)
+        row.addView(TextView(this).apply {
+            text = "›"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = round(Color.parseColor("#2A2F3A"), 10)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(34)).also { it.setMargins(dp(8), 0, 0, 0) }
+        })
+        return row
     }
 
     private fun switchRow(label: String, key: String, def: Boolean) = Switch(this).apply {
         text = label
         textSize = 16f
+        setTextColor(Color.WHITE)
+        background = round(cCard, 14)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).also { it.setMargins(0, dp(4), 0, dp(4)) }
         isChecked = prefs.getBoolean(key, def)
-        setPadding(0, dp(12), 0, dp(12))
         setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean(key, checked).apply()
         }
@@ -204,11 +301,12 @@ class MainActivity : Activity() {
     ): LinearLayout {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, dp(12))
+            setPadding(dp(4), dp(12), dp(4), dp(12))
         }
         val cur = prefs.getInt(key, def).coerceIn(lo, hi)
         val tv = TextView(this).apply {
             textSize = 16f
+            setTextColor(Color.WHITE)
             text = "$label: $cur$unit"
         }
         val sb = SeekBar(this).apply {
@@ -229,7 +327,7 @@ class MainActivity : Activity() {
         return box
     }
 
-    // Theme ke naam wahi hain jo keyboard ke andar hain (index 0 se 7)
+    // Theme names match the ones inside the keyboard (index 0 to 7)
     private fun themeRow(): RadioGroup {
         val names = listOf("Dark", "Light", "AMOLED", "Ocean", "Purple", "Forest", "Rose", "Sunset")
         val ids = names.map { View.generateViewId() }
@@ -237,6 +335,7 @@ class MainActivity : Activity() {
         names.forEachIndexed { i, n ->
             rg.addView(RadioButton(this).apply {
                 text = n
+                setTextColor(Color.WHITE)
                 id = ids[i]
             })
         }
