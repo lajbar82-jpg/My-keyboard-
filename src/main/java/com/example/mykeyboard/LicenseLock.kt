@@ -9,7 +9,7 @@ import java.security.MessageDigest
 
 object LicenseLock {
     // NAYA Apps Script deploy karne ke baad uska Web app URL yahan paste karna
-    const val SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxW4xc5jiH2iBdeasXtFSohN3H46dMmQTd1z2ICfik1393UGTjiJ5Bza8bFpELDd8OV/exec"
+    const val SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxddJIDxgx8dU730ujiegqJn5dz-wgdL7CTuuqEv0SSlA9H6kRAQrDxhcekBOYUBIe_2g/exec"
     private const val SALT = "6r-apna-random-text-123"
 
     private fun p(ctx: Context) = ctx.getSharedPreferences("lic", Context.MODE_PRIVATE)
