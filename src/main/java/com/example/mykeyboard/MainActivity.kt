@@ -1,26 +1,20 @@
 package com.example.mykeyboard
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
-import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputMethodManager
@@ -34,32 +28,13 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import java.io.ByteArrayOutputStream
 
 // This screen saves into the same settings file ("kb") that MyKeyboardService reads.
 // Design: Neon Glass (purple glow)
+// Flow: splash -> login -> approval page -> code -> app
 class MainActivity : Activity() {
 
-    private class Plan(val name: String, val price: Int, val devices: Int)
-
-    companion object {
-        // ---- Change these later (payment details) ----
-        const val PAY_METHOD = "Easypaisa"
-        const val PAY_NAME = "Coming soon"
-        const val PAY_NUMBER = "Coming soon"
-        const val DAYS = 31
-        private val PLANS = listOf(
-            Plan("Basic", 1500, 1),
-            Plan("Pro", 3000, 3),
-            Plan("Ultimate", 5999, 10)
-        )
-        val FEATURES = listOf("Auto Alpha", "Auto Numbers", "Auto Words", "iPhone Drop", "Speed Based", "Voice Typing")
-        private const val PICK_SHOT = 77
-    }
-
     private lateinit var prefs: SharedPreferences
-    private var shotUri: Uri? = null
-    private var shotLabel: TextView? = null
 
     // ---- Neon Glass colors ----
     private val cBg = Color.parseColor("#140D2E")
@@ -98,7 +73,7 @@ class MainActivity : Activity() {
         } catch (e: Throwable) {
         }
 
-        // ---- Lock: login -> plans -> payment -> code. The rest of the app stays closed until unlocked ----
+        // ---- Lock: login -> approval -> code. The rest of the app stays closed until unlocked ----
         if (!LicenseLock.isUnlocked(this)) {
             showSplash {
                 if (LicenseLock.loggedIn(this)) showPlans() else showLogin(false)
@@ -373,57 +348,21 @@ class MainActivity : Activity() {
         setScreen(box)
     }
 
-    // ---- Plans ----
+    // ---- Approval page (shown after login, until unlocked) ----
     private fun showPlans() {
         val box = column(44)
         box.addView(logo())
-        box.addView(centerText("Choose your plan", 26f, Color.WHITE, true))
+        box.addView(centerText("Approval required", 26f, Color.WHITE, true))
         box.addView(centerText(
-            "Every plan runs for $DAYS days. Pay with $PAY_METHOD; the admin approves you after checking your payment screenshot.",
+            "Keyboard locked hai. Approval request bhejo, admin approve karke aapko code dega.",
             14f, cMuted
         ))
+        box.addView(centerText(
+            "Account: ${LicenseLock.email(this)}\nDevice ID: ${LicenseLock.deviceId(this)}",
+            13f, cMuted
+        ).apply { setPadding(0, dp(10), 0, dp(10)) })
         box.addView(greenButton("Approval") { requestFreeApproval() })
         box.addView(outlineButton("I have a code") { showCode("") })
-
-        for (pl in PLANS) {
-            val c = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = glass(24)
-                setPadding(dp(18), dp(16), dp(18), dp(12))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).also { it.setMargins(0, dp(8), 0, dp(8)) }
-            }
-            val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            head.addView(TextView(this).apply {
-                text = pl.name
-                textSize = 24f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            head.addView(TextView(this).apply {
-                text = "Rs ${"%,d".format(pl.price)}"
-                textSize = 24f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(cAccent)
-            })
-            c.addView(head)
-            c.addView(TextView(this).apply {
-                text = "${pl.devices} device${if (pl.devices > 1) "s" else ""} • $DAYS days"
-                textSize = 15f
-                setTextColor(cGreen)
-                setPadding(0, dp(2), 0, dp(10))
-            })
-            for (f in FEATURES) c.addView(TextView(this).apply {
-                text = "✓  $f"
-                textSize = 16f
-                setTextColor(Color.WHITE)
-                setPadding(0, dp(3), 0, dp(3))
-            })
-            c.addView(greenButton("Choose ${pl.name}") { showPay(pl) })
-            box.addView(c)
-        }
         box.addView(outlineButton("Log out (${LicenseLock.email(this)})") {
             LicenseLock.logout(this)
             showLogin(false)
@@ -438,143 +377,6 @@ class MainActivity : Activity() {
                 if (r == "SENT") showCode("Approval request sent. When the admin gives you a code, enter it below.")
                 else Toast.makeText(this, "Internet or server problem. Please try again.", Toast.LENGTH_LONG).show()
             }
-        }
-    }
-
-    // ---- Payment ----
-    private fun showPay(pl: Plan) {
-        shotUri = null
-        val box = column(44)
-        box.addView(centerText("Pay Rs ${"%,d".format(pl.price)} for ${pl.name}", 24f, Color.WHITE, true))
-        box.addView(centerText(
-            "${pl.devices} device${if (pl.devices > 1) "s" else ""} • $DAYS days", 15f, cGreen
-        ))
-
-        fun info(title: String, value: String, copy: Boolean = false): LinearLayout {
-            val r = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(6), 0, dp(6))
-            }
-            val t = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            t.addView(TextView(this).apply { text = title; textSize = 14f; setTextColor(cMuted) })
-            t.addView(TextView(this).apply {
-                text = value; textSize = 22f; setTextColor(Color.WHITE)
-            })
-            r.addView(t)
-            if (copy) r.addView(TextView(this).apply {
-                text = "Copy"
-                textSize = 16f
-                setTextColor(cAccent)
-                setPadding(dp(10), dp(8), dp(4), dp(8))
-                setOnClickListener {
-                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("number", value))
-                    Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show()
-                }
-            })
-            return r
-        }
-
-        val pay = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = glass(24)
-            setPadding(dp(18), dp(14), dp(18), dp(14))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).also { it.setMargins(0, dp(16), 0, dp(10)) }
-        }
-        pay.addView(TextView(this).apply {
-            text = PAY_METHOD; textSize = 22f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
-        })
-        pay.addView(info("Account name", PAY_NAME))
-        pay.addView(info("Account number", PAY_NUMBER, true))
-        pay.addView(info("Amount", "Rs ${"%,d".format(pl.price)}"))
-        box.addView(pay)
-
-        val after = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = glass(24)
-            setPadding(dp(18), dp(14), dp(18), dp(14))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).also { it.setMargins(0, dp(6), 0, dp(10)) }
-        }
-        after.addView(TextView(this).apply {
-            text = "After paying"; textSize = 22f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
-        })
-        after.addView(TextView(this).apply {
-            text = "1. Take a screenshot of the successful payment.\n2. Select it below.\n3. Tap Send for approval. The admin will check it and open your access."
-            textSize = 15f
-            setTextColor(cMuted)
-            setPadding(0, dp(6), 0, dp(8))
-        })
-        val sl = TextView(this).apply {
-            text = "No screenshot selected"
-            textSize = 13f
-            setTextColor(cMuted)
-            gravity = Gravity.CENTER
-        }
-        shotLabel = sl
-        after.addView(outlineButton("Select payment screenshot") {
-            val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
-            startActivityForResult(i, PICK_SHOT)
-        })
-        after.addView(sl)
-        val status = TextView(this).apply {
-            textSize = 14f
-            setTextColor(Color.parseColor("#FF8A8A"))
-            gravity = Gravity.CENTER
-        }
-        after.addView(greenButton("Send for approval") {
-            val u = shotUri
-            if (u == null) {
-                status.text = "Select the payment screenshot first."
-                return@greenButton
-            }
-            status.text = "Sending..."
-            Thread {
-                val b64 = encodeShot(u)
-                if (b64 == null) {
-                    runOnUiThread { status.text = "Could not read that image. Select it again." }
-                } else {
-                    LicenseLock.sendPayment(this, pl.name, b64) { r ->
-                        runOnUiThread {
-                            if (r == "SENT") showCode("Payment sent. After the admin approves, you get a code. Enter it below.")
-                            else status.text = "Internet or server problem. Please try again."
-                        }
-                    }
-                }
-            }.start()
-        })
-        after.addView(status)
-        box.addView(after)
-        box.addView(outlineButton("Back to plans") { showPlans() })
-        setScreen(box)
-    }
-
-    private fun encodeShot(uri: Uri): String? = try {
-        val bmp = BitmapFactory.decodeStream(contentResolver.openInputStream(uri))
-        if (bmp == null) null else {
-            val s = minOf(1f, 1000f / maxOf(bmp.width, bmp.height))
-            val b2 = if (s < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt(), (bmp.height * s).toInt(), true) else bmp
-            val o = ByteArrayOutputStream()
-            b2.compress(Bitmap.CompressFormat.JPEG, 70, o)
-            Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP)
-        }
-    } catch (e: Throwable) {
-        null
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == PICK_SHOT && resultCode == RESULT_OK) {
-            shotUri = data?.data
-            shotLabel?.text = if (shotUri != null) "Screenshot selected ✓" else "No screenshot selected"
         }
     }
 
@@ -619,8 +421,8 @@ class MainActivity : Activity() {
                     if (ok) recreate() else status.text = when (r) {
                         "WAIT" -> "Too many wrong attempts. Try again later."
                         "BLOCKED" -> "This account is blocked."
-                        "LIMIT" -> "Device limit of your plan is full."
-                        "EXPIRED" -> "Your plan has expired. Choose a plan again."
+                        "LIMIT" -> "Device limit is full."
+                        "EXPIRED" -> "Your access has expired. Request approval again."
                         "ERR" -> "Internet or server problem."
                         else -> "Wrong code."
                     }
@@ -628,7 +430,7 @@ class MainActivity : Activity() {
             }
         })
         box.addView(status)
-        box.addView(outlineButton("Back to plans") { showPlans() })
+        box.addView(outlineButton("Back") { showPlans() })
         setScreen(box)
     }
 
