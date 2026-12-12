@@ -2301,4 +2301,50 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     // Remembers which way worked in this app (next time it goes straight to the fast way)
     private fun learnSend(pkg: String, accOk: Boolean, tiny: Boolean = false) {
         try {
-            if (!accOk && tiny) return      // with 1 character the button appears late; do not count it as "button not fo
+            if (!accOk && tiny) return      // with 1 character the button appears late; do not count it as "button not found"
+            val p = sp()
+            val howKey = "send_how_$pkg"
+            val failKey = "send_fail_$pkg"
+            if (p.getInt(howKey, 0) != 0) return
+            val e = p.edit()
+            if (accOk) {
+                e.putInt(howKey, 1).putInt(failKey, 0)
+            } else {
+                val f = p.getInt(failKey, 0) + 1
+                e.putInt(failKey, f)
+                if (f >= 2) e.putInt(howKey, 2)
+            }
+            e.apply()
+            if ((currentInputEditorInfo?.packageName ?: "") == pkg) {
+                cSendHow = p.getInt(howKey, 0)
+            }
+        } catch (ex: Exception) {
+        }
+    }
+
+    private fun sendByEditorAction() {
+        val ic = currentInputConnection ?: return
+        val act = editorAction()
+        val multi = ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        if (act != EditorInfo.IME_ACTION_NONE) {
+            ic.performEditorAction(act)
+        } else if (multi) {
+            ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
+        } else {
+            pressEnter(ic)
+        }
+    }
+
+    private fun afterSend() {
+        letterCount = 0
+        digitCount = 0
+        currentWord = ""
+        awBuf = ""
+        shiftState = if (pAutoCap) 1 else 0
+        // Changing the key labels (26 views) happens after the tap, so send goes first
+        mainHandler.post {
+            clearSuggestions()
+            refreshShift()
+        }
+    }
+}
