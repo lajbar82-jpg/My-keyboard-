@@ -599,7 +599,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             LinearLayout.LayoutParams.MATCH_PARENT, 4 * rowH + dp(STRIP_H)
         )
         val msg = TextView(this)
-        msg.text = "Keyboard locked 🔒\nOpen the 6r Keyboard app and enter the code"
+        msg.text = "Keyboard locked 🔒\nOpen the 6R KEYBOARD app and log in"
         msg.textSize = 17f
         msg.setTextColor(C_TEXT)
         msg.gravity = Gravity.CENTER
