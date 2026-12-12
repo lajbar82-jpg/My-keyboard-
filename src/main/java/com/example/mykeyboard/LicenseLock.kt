@@ -48,25 +48,6 @@ object LicenseLock {
         }
     }
 
-    // POST (used for the payment screenshot, it is too big for a URL)
-    private fun post(params: Map<String, String>): String {
-        return try {
-            val body = params.entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }
-            val c = URL(SCRIPT_URL).openConnection() as HttpURLConnection
-            c.requestMethod = "POST"
-            c.doOutput = true
-            c.connectTimeout = 15000
-            c.readTimeout = 40000
-            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-            c.outputStream.use { it.write(body.toByteArray()) }
-            val s = c.inputStream.bufferedReader().use { it.readText() }.trim()
-            c.disconnect()
-            s
-        } catch (e: Exception) {
-            "ERR"
-        }
-    }
-
     // Result: OK / EXISTS / ERR
     fun signup(ctx: Context, email: String, pass: String, done: (String) -> Unit) {
         val em = email.trim().lowercase()
@@ -78,25 +59,34 @@ object LicenseLock {
     }
 
     // Result: OK / BAD / ERR
+    // Login ke baad server se poocha jata hai ki account approved hai ya nahi.
+    // Approved ho to is mobile par bhi seedha unlock ho jata hai (code ya approval page nahi aata).
     fun login(ctx: Context, email: String, pass: String, done: (String) -> Unit) {
         val em = email.trim().lowercase()
         Thread {
             val r = call("action=login&email=${enc(em)}&pass=${enc(sha(pass + SALT))}")
-            if (r == "OK") p(ctx).edit().putString("email", em).apply()
+            if (r == "OK") {
+                p(ctx).edit().putString("email", em).apply()
+                if (call("action=approved&email=${enc(em)}&device=${enc(deviceId(ctx))}") == "OK") {
+                    p(ctx).edit().putString("tok", token(ctx)).apply()
+                }
+            }
             done(r)
         }.start()
     }
 
-    // Paid plan: screenshot (base64 jpg) goes to the admin. Result: SENT / ERR
-    fun sendPayment(ctx: Context, plan: String, shotB64: String, done: (String) -> Unit) {
-        val m = mapOf(
-            "action" to "pay", "email" to email(ctx), "device" to deviceId(ctx),
-            "plan" to plan, "shot" to shotB64
-        )
-        Thread { done(post(m)) }.start()
+    // Approval page ka "Check approval" button: admin ne approve kiya ho to unlock.
+    // Result: OK / NO / BLOCKED / EXPIRED / ERR
+    fun checkApproved(ctx: Context, done: (String) -> Unit) {
+        val q = "action=approved&email=${enc(email(ctx))}&device=${enc(deviceId(ctx))}"
+        Thread {
+            val r = call(q)
+            if (r == "OK") p(ctx).edit().putString("tok", token(ctx)).apply()
+            done(r)
+        }.start()
     }
 
-    // Free "Approval" request (no payment, admin gives the code). Result: SENT / ERR
+    // Free "Approval" request (no payment, admin approves). Result: SENT / ERR
     fun requestFree(ctx: Context, done: (String) -> Unit) {
         val q = "action=free&email=${enc(email(ctx))}&device=${enc(deviceId(ctx))}"
         Thread { done(call(q)) }.start()
@@ -112,7 +102,7 @@ object LicenseLock {
         }.start()
     }
 
-    // If blocked / expired / device removed, the lock comes back
+    // If blocked / expired, the lock comes back
     fun recheck(ctx: Context) {
         if (!isUnlocked(ctx)) return
         val q = "action=check&email=${enc(email(ctx))}&device=${enc(deviceId(ctx))}"
