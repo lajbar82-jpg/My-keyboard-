@@ -48,7 +48,7 @@ class MainActivity : Activity() {
         const val PAY_NAME = "Coming soon"
         const val PAY_NUMBER = "Coming soon"
         const val DAYS = 31
-        val PLANS = listOf(
+        private val PLANS = listOf(
             Plan("Basic", 1500, 1),
             Plan("Pro", 3000, 3),
             Plan("Ultimate", 5999, 10)
