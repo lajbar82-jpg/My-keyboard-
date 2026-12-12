@@ -9,9 +9,13 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
@@ -69,6 +73,7 @@ private fun nearestSpeedIndex(ms: Int): Int =
 // Draws a picture over the whole keyboard without stretching it (center crop)
 private class CropDrawable(private val bmp: android.graphics.Bitmap, private val dim: Int = 0) : Drawable() {
     private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    private val src = android.graphics.Rect()      // reused every draw (no new objects while drawing = smooth on low devices)
     override fun draw(c: android.graphics.Canvas) {
         val b = bounds
         if (b.width() <= 0 || b.height() <= 0) return
@@ -77,11 +82,8 @@ private class CropDrawable(private val bmp: android.graphics.Bitmap, private val
         val sh = b.height() / s
         val l = (bmp.width - sw) / 2f
         val t = (bmp.height - sh) / 2f
-        c.drawBitmap(
-            bmp,
-            android.graphics.Rect(l.toInt(), t.toInt(), (l + sw).toInt(), (t + sh).toInt()),
-            b, paint
-        )
+        src.set(l.toInt(), t.toInt(), (l + sw).toInt(), (t + sh).toInt())
+        c.drawBitmap(bmp, src, b, paint)
         if (dim > 0) c.drawColor(Color.argb(dim, 0, 0, 0))   // slight dark layer so text stays readable
     }
     override fun setAlpha(alpha: Int) { paint.alpha = alpha }
@@ -90,7 +92,7 @@ private class CropDrawable(private val bmp: android.graphics.Bitmap, private val
     override fun getOpacity(): Int = android.graphics.PixelFormat.OPAQUE
 }
 
-// Draws an icon in the middle of a key (gear, shift, delete, globe, smile)
+// Draws an icon in the middle of a key (gear, shift, delete, globe, smile, mic)
 private class IconDrawable(private val kind: Int, private val color: Int, private val sizePx: Int) : Drawable() {
     private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val path = android.graphics.Path()
@@ -140,6 +142,13 @@ private class IconDrawable(private val kind: Int, private val color: Int, privat
                 c.drawCircle(12f, 12f, 9f, p)
                 c.drawOval(android.graphics.RectF(8f, 3f, 16f, 21f), p)
                 c.drawLine(3f, 12f, 21f, 12f, p)
+            }
+            6 -> {   // mic (voice typing)
+                p.style = android.graphics.Paint.Style.STROKE
+                c.drawRoundRect(android.graphics.RectF(8.5f, 2.5f, 15.5f, 14f), 3.5f, 3.5f, p)
+                c.drawArc(android.graphics.RectF(5f, 6f, 19f, 19f), 0f, 180f, false, p)
+                c.drawLine(12f, 19f, 12f, 22f, p)
+                c.drawLine(9f, 22f, 15f, 22f, p)
             }
             else -> {   // smile
                 p.style = android.graphics.Paint.Style.STROKE
@@ -246,9 +255,12 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var pWordsOn = false        // Auto Words
     private var pIphone = true          // iPhone drop: true = bottom key sends, false = it is Enter
     private var pNewKb = false          // New Keyboard (numeric layout)
+    private var pVoiceOn = false        // Voice Typing ON/OFF (mic key shows only when ON)
+    private var pVoiceSpace = true      // Space ON = normal spaces, Space OFF = voice text without any space
     private var builtIphone = true
     private var builtNewKb = false
-    private var menuSub = 0             // 0 = main menu, 1 nums, 2 alpha, 3 words, 4 speed, 5 keyboard settings
+    private var builtVoice = false
+    private var menuSub = 0             // 0 = main menu, 1 nums, 2 alpha, 3 words, 4 speed, 5 keyboard settings, 6 voice typing
     private var awBuf = ""              // letters typed since the last space (for Auto Words)
 
     // true = skip extra work (flush, suggestions) before send.
@@ -295,6 +307,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private val emojiRaw: List<List<String>> by lazy { emojiRawLists() }
     private val sugViews = ArrayList<TextView>()
     private val letterKeys = ArrayList<Pair<Char, TextView>>()
+    private val micKeys = ArrayList<TextView>()
     private var shiftKey: TextView? = null
     private var shiftKeyOn = false
     private var shiftSig = -1
@@ -375,6 +388,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         pWordsOn = p.getBoolean("words_on", false)
         pIphone = p.getBoolean("iphone_drop", true)
         pNewKb = p.getBoolean("new_kb", false)
+        pVoiceOn = p.getBoolean("voice_on", false)
+        pVoiceSpace = p.getBoolean("voice_space", true)
         cLetterN = if (pAlphaOn) pAlphaN else 0
         cDigitN = if (pNumsOn) pNumsN else 0
     }
@@ -401,6 +416,206 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             } catch (e: Throwable) {
             }
         }
+    }
+
+    // ================= Voice Typing =================
+    // Mic key: tap it, speak, and the text is typed. It stops by itself when your voice stops,
+    // or at once when you press Send (or type / delete / space).
+    // Space OFF = everything spoken (numbers, words, sentences) is typed with no space at all.
+    private var speech: SpeechRecognizer? = null
+    private var voiceActive = false
+    private var voicePartial = ""       // text typed so far in this voice session (shown live)
+    private var voicePrefix = ""        // one leading space when Space is ON and the box already has text
+    private var lastVoiceToast = 0L
+    // Safety: if the speech service hangs, close the session after 25 seconds
+    private val voiceTimeout = Runnable { if (voiceActive) finishVoice("") }
+
+    private val voiceListener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {}
+        override fun onBeginningOfSpeech() {}
+        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onBufferReceived(buffer: ByteArray?) {}
+        override fun onEndOfSpeech() {}
+        override fun onEvent(eventType: Int, params: Bundle?) {}
+        override fun onPartialResults(partialResults: Bundle?) {
+            val t = voiceFirst(partialResults)
+            if (voiceActive && t.isNotEmpty()) showVoicePartial(t)
+        }
+        override fun onResults(results: Bundle?) {
+            finishVoice(voiceFirst(results))
+        }
+        override fun onError(error: Int) {
+            if (!voiceActive) return
+            // Whatever was already heard is kept, then the session closes
+            finishVoice("")
+            when (error) {
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> openMicPermission()
+                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                    voiceToast("Voice typing ke liye internet check karo")
+                SpeechRecognizer.ERROR_AUDIO -> voiceToast("Mic chalu nahi ho paya")
+                SpeechRecognizer.ERROR_SERVER -> voiceToast("Speech service abhi busy hai, dobara try karo")
+                else -> {}   // no speech / no match / busy: just close quietly
+            }
+        }
+    }
+
+    private fun voiceFirst(b: Bundle?): String {
+        return try {
+            b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+        } catch (e: Throwable) {
+            ""
+        }
+    }
+
+    // Space OFF removes every space (numbers, words, sentences all join together)
+    private fun voiceFix(s: String): String =
+        if (pVoiceSpace) s.trim() else s.replace(Regex("\\s+"), "")
+
+    private fun voiceToast(msg: String) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastVoiceToast < 1500L) return
+        lastVoiceToast = now
+        try { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() } catch (e: Throwable) {}
+    }
+
+    private fun openMicPermission() {
+        voiceToast("Mic permission chahiye. Permission screen khul rahi hai")
+        try {
+            val i = android.content.Intent(this, MicPermissionActivity::class.java)
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+        } catch (e: Throwable) {
+        }
+    }
+
+    private fun updateMicLook() {
+        for (k in micKeys) {
+            iconKey(k, 6, if (voiceActive) Color.WHITE else C_TEXT)
+            k.background = dr(if (voiceActive) dBlue else dSpecial)
+        }
+    }
+
+    private fun toggleVoice() {
+        if (voiceActive) {
+            // Second tap: stop listening, the text heard so far gets typed
+            try { speech?.stopListening() } catch (e: Throwable) { finishVoice("") }
+            return
+        }
+        startVoice()
+    }
+
+    private fun startVoice() {
+        if (!pVoiceOn) return
+        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            openMicPermission()
+            return
+        }
+        val available = try { SpeechRecognizer.isRecognitionAvailable(this) } catch (e: Throwable) { false }
+        if (!available) {
+            voiceToast("Is phone mein voice typing (Google speech service) available nahi hai")
+            return
+        }
+        cancelAutoSend()
+        val old = speech
+        speech = null
+        if (old != null) killSpeech(old)
+        try {
+            // Add a space before the voice text only if Space is ON and the box already has text
+            voicePrefix = ""
+            if (pVoiceSpace) {
+                val b = currentInputConnection?.getTextBeforeCursor(1, 0)?.toString() ?: ""
+                if (b.isNotEmpty() && !b[0].isWhitespace()) voicePrefix = " "
+            }
+            val sr = SpeechRecognizer.createSpeechRecognizer(this)
+            sr.setRecognitionListener(voiceListener)
+            val ri = android.content.Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            ri.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            ri.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            ri.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            speech = sr
+            voiceActive = true
+            voicePartial = ""
+            updateMicLook()
+            mainHandler.removeCallbacks(voiceTimeout)
+            mainHandler.postDelayed(voiceTimeout, 25000L)
+            sr.startListening(ri)
+        } catch (e: Throwable) {
+            stopVoice()
+            voiceToast("Voice typing shuru nahi ho payi")
+        }
+    }
+
+    // Live text while speaking (shown as composing text, replaced by the final text at the end)
+    private fun showVoicePartial(t: String) {
+        val ic = currentInputConnection ?: return
+        val txt = voicePrefix + voiceFix(t)
+        if (txt.isEmpty()) return
+        voicePartial = txt
+        try { ic.setComposingText(txt, 1) } catch (e: Throwable) {}
+    }
+
+    // The voice stopped (or the service sent the final text): type it and close the session
+    private fun finishVoice(finalText: String) {
+        if (!voiceActive) return
+        val ic = currentInputConnection
+        val raw = voiceFix(finalText)
+        val txt = if (raw.isNotEmpty()) voicePrefix + raw else voicePartial
+        voicePartial = ""    // so stopVoice below does not count the text twice
+        if (ic != null && txt.isNotEmpty()) {
+            typeSeq++
+            try { ic.commitText(txt, 1) } catch (e: Throwable) {}
+            stopVoice()
+            afterVoiceText(txt)
+        } else {
+            stopVoice()
+        }
+    }
+
+    // Closes voice typing right now. Text already heard stays in the box.
+    // Called by Send, Enter, typing, delete, space, new text box and keyboard close.
+    private fun stopVoice() {
+        if (!voiceActive && speech == null) return
+        val s = speech
+        speech = null
+        val had = voicePartial
+        voiceActive = false
+        voicePartial = ""
+        voicePrefix = ""
+        mainHandler.removeCallbacks(voiceTimeout)
+        if (had.isNotEmpty()) {
+            try { currentInputConnection?.finishComposingText() } catch (e: Throwable) {}
+            countVoice(had)
+        }
+        updateMicLook()
+        if (s != null) killSpeech(s)
+    }
+
+    private fun killSpeech(s: SpeechRecognizer) {
+        try { s.cancel() } catch (e: Throwable) {}
+        try { s.destroy() } catch (e: Throwable) {}
+    }
+
+    private fun countVoice(txt: String) {
+        letterCount += txt.count { it.isLetter() }
+        digitCount += txt.count { it.isDigit() }
+        awBuf = ""
+        currentWord = ""
+        pendingText = true
+    }
+
+    // Same follow-up as the suggestion bar: counts, shift, Auto Nums / Auto Alpha / Speed Based
+    private fun afterVoiceText(txt: String) {
+        countVoice(txt)
+        clearSuggestions()
+        if (shiftState == 1) {
+            shiftState = 0
+            refreshShift()
+        }
+        checkCountSend()
+        scheduleAutoSend()
     }
 
     // ---- Speed Based auto send (sends X ms after typing) ----
@@ -465,7 +680,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 var prev = ""
                 for (w in list) { if (w != prev) { out.add(w); prev = w } }
                 wordArr = out.toTypedArray()
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Low memory phone: keyboard keeps working, only the dictionary suggestions stay off
             }
             loadingWords = false
         }.start()
@@ -510,13 +726,21 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         return try {
             val id = resources.getIdentifier(name, "drawable", packageName)
             if (id == 0) return null
+            // Low RAM phones get a smaller picture (less memory, smoother keyboard)
+            val lowRam = try {
+                (getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
+            } catch (e: Throwable) {
+                false
+            }
+            val maxW = if (lowRam) 720 else 1200
             val o = android.graphics.BitmapFactory.Options()
             o.inJustDecodeBounds = true
             android.graphics.BitmapFactory.decodeResource(resources, id, o)
             var sample = 1
-            while (o.outWidth / (sample * 2) >= 1200) sample *= 2
+            while (o.outWidth / (sample * 2) >= maxW) sample *= 2
             val o2 = android.graphics.BitmapFactory.Options()
             o2.inSampleSize = sample
+            if (lowRam) o2.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
             android.graphics.BitmapFactory.decodeResource(resources, id, o2)
         } catch (e: Throwable) {
             null
@@ -575,7 +799,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         try {
             val tsm = getSystemService(TEXT_SERVICES_MANAGER_SERVICE) as TextServicesManager
             spellChecker = tsm.newSpellCheckerSession(null, Locale.ENGLISH, this, true)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             spellChecker = null
         }
         loadWords()
@@ -646,6 +870,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         sugViews.clear()
         posRefresh.clear()
         letterKeys.clear()
+        micKeys.clear()
         shiftKey = null
         shiftKeyOn = false
         shiftSig = -1
@@ -662,19 +887,22 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         updateSuggestions(lastSuggestions)
         showPage()
         refreshShift()
+        updateMicLook()
     }
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        // A brand new text box never keeps an old voice session
+        if (!restarting) stopVoice()
         loadAppPrefs()
         // Lock state changed (unlocked or blocked): rebuild the keyboard
         if (::root.isInitialized && isLocked() != builtLocked) build()
-        // Theme / height / number row / iPhone drop / New Keyboard changed: rebuild the keyboard
+        // Theme / height / number row / iPhone drop / New Keyboard / Voice Typing changed: rebuild the keyboard
         if (::root.isInitialized && lettersView != null) {
             val pp = sp()
             val newH = pp.getInt("key_h", 52)
             val newT = pp.getInt("theme", DEFAULT_THEME).coerceIn(0, THEMES.size - 1)
             if (newH != KEY_H || newT != curTheme || pNumberRow != builtNumberRow ||
-                pIphone != builtIphone || pNewKb != builtNewKb) {
+                pIphone != builtIphone || pNewKb != builtNewKb || pVoiceOn != builtVoice) {
                 KEY_H = newH
                 applyTheme(newT)
                 build()
@@ -704,6 +932,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         hidePreview()
+        // Keyboard closes: voice typing closes too (the mic must never stay on in the background)
+        stopVoice()
         // Only a real close clears timers/pending text. After send an app may just "restart" the input,
         // and the pending auto send must not be wiped then.
         if (finishingInput) {
@@ -721,6 +951,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
     override fun onDestroy() {
         hidePreview()
+        stopVoice()
         mainHandler.removeCallbacksAndMessages(null)
         try { bg.shutdownNow() } catch (e: Exception) {}
         try { sendExec.shutdownNow() } catch (e: Exception) {}
@@ -868,6 +1099,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
     }
     private fun pick(w: String) {
+        stopVoice()
         typeSeq++
         val ic = currentInputConnection ?: return
         val shortcut = pWordsOn && awBuf.isNotEmpty() && AutoWords.lookup(awBuf) == w
@@ -895,12 +1127,22 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
     override fun onGetSentenceSuggestions(results: Array<out SentenceSuggestionsInfo>?) {}
 
+    // Mic key (Voice Typing). Acts on touch DOWN like the other fast keys
+    private fun voiceKey(weight: Float): TextView {
+        val t = styledKey("", weight, true, 20f)
+        iconKey(t, 6)
+        onPress(t) { toggleVoice() }
+        micKeys.add(t)
+        return t
+    }
+
     private fun buildLetters(): LinearLayout {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         builtIphone = pIphone
         builtNewKb = pNewKb
+        builtVoice = pVoiceOn
         // Number row (when ON in the app settings: 1 2 3 ... 0 above the letters)
         builtNumberRow = pNumberRow
         if (pNumberRow) {
@@ -949,7 +1191,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             val emo = actionKey("", 1.1f, textSp = 20f) { page = 2; showPage() }
             iconKey(emo, 5)
             r.addView(emo)
-            val space = styledKey("space", 3.2f, false, 16f)
+            if (pVoiceOn) r.addView(voiceKey(1.1f))      // mic key (only when Voice Typing is ON)
+            val space = styledKey("space", if (pVoiceOn) 2.6f else 3.2f, false, 16f)
             onPress(space) { spaceAction() }
             r.addView(space)
             r.addView(charKey(".", 0.9f))      // dot (.) next to space
@@ -986,6 +1229,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     // Plain Enter key (new line / the app's own action), used when iPhone drop is OFF
     private fun enterAction() {
         cancelAutoSend()
+        stopVoice()
         typeSeq++
         val ic = currentInputConnection ?: return
         pressEnter(ic)
@@ -1010,6 +1254,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         left.addView(makeRow { r ->
             r.addView(actionKey("abc", 1f) { page = 0; showPage() })
             r.addView(charKey("0"))
+            if (pVoiceOn) r.addView(voiceKey(1f))
             val numSpace = styledKey("space", 1f, false, 16f)
             onPress(numSpace) { spaceAction() }
             r.addView(numSpace)
@@ -1061,6 +1306,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         mid.addView(makeRow { r ->
             r.addView(charKey("."))
             r.addView(charKey("0"))
+            if (pVoiceOn) r.addView(voiceKey(1f))
             val numSpace = styledKey("space", 1f, false, 16f)
             onPress(numSpace) { spaceAction() }
             r.addView(numSpace)
@@ -1330,6 +1576,11 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                     putBool("new_kb", it)
                     rebuildKeepMenu()
                 }, null))
+                box.addView(menuRow("Voice Typing", pVoiceOn, {
+                    putBool("voice_on", it)
+                    if (!it) stopVoice()
+                    rebuildKeepMenu()          // mic key appears / disappears
+                }, { openMenu(6) }))
                 box.addView(menuRow("Keyboard settings", null, null, { openMenu(5) }))
                 box.addView(menuButton("Set send position", true) { setSendPosition() })
             }
@@ -1380,6 +1631,18 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 box.addView(menuButton("Move icon to center", false) {
                     SendAccessibilityService.instance?.resetSpot()
                 })
+            }
+            6 -> {
+                box.addView(menuTitle("VOICE TYPING"))
+                box.addView(menuNote("Mic key dabao aur bolo. Awaaz band hote hi ya Send dabate hi voice typing band ho jati hai."))
+                // The button name changes: "Space ON" / "Space OFF"
+                box.addView(menuRow(if (pVoiceSpace) "Space ON" else "Space OFF", pVoiceSpace, {
+                    putBool("voice_space", it)
+                    openMenu(6)                // refresh the page so the name changes
+                }, null))
+                box.addView(menuNote("Space ON: voice text normal spaces ke saath type hota hai."))
+                box.addView(menuNote("Space OFF: number, word, sentence sab bina space ke type hota hai."))
+                if (!pVoiceOn) box.addView(menuNote("Pehle main menu mein Voice Typing ON karo, tab mic key dikhegi."))
             }
             else -> {
                 box.addView(menuTitle("KEYBOARD SETTINGS"))
@@ -1735,6 +1998,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
     }
     private fun type(s: String) {
+        stopVoice()      // typing by hand closes voice typing first (voice text already heard stays)
         typeSeq++
         currentInputConnection?.commitText(s, 1)
         pendingText = true
@@ -1760,6 +2024,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         }
     }
     private fun spaceAction() {
+        stopVoice()
         val ic = currentInputConnection ?: return
         val now = SystemClock.uptimeMillis()
         // Auto Words: replace the typed shortcut with the full word
@@ -1837,6 +2102,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         return t
     }
     private fun deleteChars(n: Int) {
+        stopVoice()
         typeSeq++
         val ic = currentInputConnection ?: return
         val sel = ic.getSelectedText(0)
@@ -1969,6 +2235,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     }
 
     private fun sendMessage(delayMs: Long = 25L) {
+        // Voice typing closes first (text already heard stays in the box and goes with the send)
+        stopVoice()
         val explicit = delayMs == 0L
         // With only 1 letter/digit typed the app's Send button may not be visible yet,
         // so we try a bit harder in that case
@@ -2033,50 +2301,4 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     // Remembers which way worked in this app (next time it goes straight to the fast way)
     private fun learnSend(pkg: String, accOk: Boolean, tiny: Boolean = false) {
         try {
-            if (!accOk && tiny) return      // with 1 character the button appears late; do not count it as "button not found"
-            val p = sp()
-            val howKey = "send_how_$pkg"
-            val failKey = "send_fail_$pkg"
-            if (p.getInt(howKey, 0) != 0) return
-            val e = p.edit()
-            if (accOk) {
-                e.putInt(howKey, 1).putInt(failKey, 0)
-            } else {
-                val f = p.getInt(failKey, 0) + 1
-                e.putInt(failKey, f)
-                if (f >= 2) e.putInt(howKey, 2)
-            }
-            e.apply()
-            if ((currentInputEditorInfo?.packageName ?: "") == pkg) {
-                cSendHow = p.getInt(howKey, 0)
-            }
-        } catch (ex: Exception) {
-        }
-    }
-
-    private fun sendByEditorAction() {
-        val ic = currentInputConnection ?: return
-        val act = editorAction()
-        val multi = ((currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
-        if (act != EditorInfo.IME_ACTION_NONE) {
-            ic.performEditorAction(act)
-        } else if (multi) {
-            ic.performEditorAction(EditorInfo.IME_ACTION_SEND)
-        } else {
-            pressEnter(ic)
-        }
-    }
-
-    private fun afterSend() {
-        letterCount = 0
-        digitCount = 0
-        currentWord = ""
-        awBuf = ""
-        shiftState = if (pAutoCap) 1 else 0
-        // Changing the key labels (26 views) happens after the tap, so send goes first
-        mainHandler.post {
-            clearSuggestions()
-            refreshShift()
-        }
-    }
-}
+            if (!accOk && tiny) return      // with 1 character the button appears late; do not count it as "button not fo
