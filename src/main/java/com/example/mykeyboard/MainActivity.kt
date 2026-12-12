@@ -53,7 +53,7 @@ class MainActivity : Activity() {
             Plan("Pro", 3000, 3),
             Plan("Ultimate", 5999, 10)
         )
-        val FEATURES = listOf("Auto Alpha", "Auto Numbers", "Auto Words", "iPhone Drop", "Speed Based")
+        val FEATURES = listOf("Auto Alpha", "Auto Numbers", "Auto Words", "iPhone Drop", "Speed Based", "Voice Typing")
         private const val PICK_SHOT = 77
     }
 
