@@ -246,6 +246,8 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var pNewKb = false          // New Keyboard (numeric layout)
     private var builtIphone = true
     private var builtNewKb = false
+    private var pNumPos = 0      // Normal number pad: 0 = left, 1 = middle, 2 = right
+    private var builtNumPos = 0
     private var menuSub = 0             // 0 = main menu, 1 nums, 2 alpha, 3 words, 4 speed, 5 keyboard settings
     private var awBuf = ""              // letters typed since the last space (for Auto Words)
 
@@ -373,6 +375,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         pWordsOn = p.getBoolean("words_on", false)
         pIphone = p.getBoolean("iphone_drop", true)
         pNewKb = p.getBoolean("new_kb", false)
+        pNumPos = p.getInt("num_pos", 0).coerceIn(0, 2)
         cLetterN = if (pAlphaOn) pAlphaN else 0
         cDigitN = if (pNumsOn) pNumsN else 0
     }
@@ -681,7 +684,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
             val newH = pp.getInt("key_h", 52)
             val newT = pp.getInt("theme", DEFAULT_THEME).coerceIn(0, THEMES.size - 1)
             if (newH != KEY_H || newT != curTheme || pNumberRow != builtNumberRow ||
-                pIphone != builtIphone || pNewKb != builtNewKb) {
+                pIphone != builtIphone || pNewKb != builtNewKb || pNumPos != builtNumPos) {
                 KEY_H = newH
                 applyTheme(newT)
                 build()
@@ -908,6 +911,7 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         builtIphone = pIphone
         builtNewKb = pNewKb
+        builtNumPos = pNumPos
         // Number row (when ON in the app settings: 1 2 3 ... 0 above the letters)
         builtNumberRow = pNumberRow
         if (pNumberRow) {
@@ -1033,8 +1037,10 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
         enter.layoutParams = LinearLayout.LayoutParams(tall)
         right.addView(del)
         right.addView(enter)
+        if (pNumPos == 1) main.addView(spacer(0.5f))   // middle: small gap on the left only
+        if (pNumPos == 2) main.addView(right)          // right: delete/enter move to the left side
         main.addView(left)
-        main.addView(right)
+        if (pNumPos != 2) main.addView(right)
         return main
     }
 
@@ -1392,6 +1398,14 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
                 box.addView(menuTitle("KEYBOARD SETTINGS"))
                 stepperRow(box, "Keyboard height", { "$KEY_H" },
                     { changeHeight(KEY_H - 2) }, { changeHeight(KEY_H + 2) })
+                box.addView(menuLabel("Numbers ki position"))
+                listOf("Left", "Middle", "Right").forEachIndexed { i, name ->
+                    box.addView(menuButton(name, pNumPos == i) {
+                        sp().edit().putInt("num_pos", i).apply()
+                        loadAppPrefs()
+                        rebuildKeepMenu()
+                    })
+                }
                 box.addView(menuLabel("Themes"))
                 for (start in THEMES.indices step 4) {
                     box.addView(makeRow { r ->
