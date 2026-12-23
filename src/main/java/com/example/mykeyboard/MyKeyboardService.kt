@@ -244,8 +244,6 @@ class MyKeyboardService : InputMethodService(), SpellCheckerSessionListener {
     private var pWordsOn = false        // Auto Words
     private var pIphone = true          // iPhone drop: true = bottom key sends, false = it is Enter
     private var pNewKb = false          // New Keyboard (numeric layout)
-    private var pOldPos = 1
-private var pOldW = 10
     private var builtIphone = true
     private var builtNewKb = false
     private var menuSub = 0             // 0 = main menu, 1 nums, 2 alpha, 3 words, 4 speed, 5 keyboard settings
@@ -375,8 +373,6 @@ private var pOldW = 10
         pWordsOn = p.getBoolean("words_on", false)
         pIphone = p.getBoolean("iphone_drop", true)
         pNewKb = p.getBoolean("new_kb", false)
-        pOldPos = p.getInt("old_pos", 1).coerceIn(0, 2)
-pOldW = p.getInt("old_w", 10).coerceIn(5, 15)
         cLetterN = if (pAlphaOn) pAlphaN else 0
         cDigitN = if (pNumsOn) pNumsN else 0
     }
@@ -1008,44 +1004,38 @@ pOldW = p.getInt("old_w", 10).coerceIn(5, 15)
 
     private fun buildNumbers(): LinearLayout {
         if (pNewKb) return buildNewNumbers()
-
-        val rowH = dp(KEY_H + 2 * V_MARGIN)
-val w = pOldW / 10f
-val main = LinearLayout(this)
-main.isBaselineAligned = false
-fun col(weight: Float) = LinearLayout(this).apply {
-    orientation = LinearLayout.VERTICAL
-    layoutParams = LinearLayout.LayoutParams(0, 4 * rowH, weight)
-}
-val extra = col(w)
-for (s in listOf("+", "-", ".", ",")) {
-    val k = charKey(s)
-    k.layoutParams = LinearLayout.LayoutParams(MP, rowH)
-    extra.addView(k)
-}
-val left = col(4f - w)
-for (chars in listOf("123", "456", "789")) {
-    left.addView(makeRow { r -> for (c in chars) r.addView(charKey(c.toString())) })
-}
-left.addView(makeRow { r ->
-    r.addView(actionKey("abc", 1f) { page = 0; showPage() })
-    r.addView(charKey("0"))
-    val numSpace = styledKey("space", 1f, false, 16f)
-    onPress(numSpace) { spaceAction() }
-    r.addView(numSpace)
-})
-val right = col(1f)
-for (k in listOf(deleteKey(1f), sendKey(1f))) {
-    k.layoutParams = LinearLayout.LayoutParams(MP, 2 * rowH)
-    right.addView(k)
-}
-val order = when (pOldPos) {
-    0 -> listOf(left, right, extra)
-    2 -> listOf(extra, right, left)
-    else -> listOf(extra, left, right)
-}
-order.forEach { main.addView(it) }
-return main
+        val main = LinearLayout(this)
+        main.orientation = LinearLayout.HORIZONTAL
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.VERTICAL
+        left.layoutParams = LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 3f
+        )
+        for (chars in listOf("123", "456", "789")) {
+            left.addView(makeRow { r -> for (c in chars) r.addView(charKey(c.toString())) })
+        }
+        left.addView(makeRow { r ->
+            r.addView(actionKey("abc", 1f) { page = 0; showPage() })
+            r.addView(charKey("0"))
+            val numSpace = styledKey("space", 1f, false, 16f)
+            onPress(numSpace) { spaceAction() }
+            r.addView(numSpace)
+        })
+        val right = LinearLayout(this)
+        right.orientation = LinearLayout.VERTICAL
+        right.layoutParams = LinearLayout.LayoutParams(0, dp(4 * (KEY_H + 2 * V_MARGIN)), 1f)
+        val tall = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        )
+        val del = deleteKey(1f)
+        del.layoutParams = tall
+        val enter = sendKey(1f)
+        enter.layoutParams = LinearLayout.LayoutParams(tall)
+        right.addView(del)
+        right.addView(enter)
+        main.addView(left)
+        main.addView(right)
+        return main
     }
 
     // New Keyboard: numeric layout  [@ # ABC -] | [1-9, . 0 space] | [delete , Send(tall)]
@@ -1346,7 +1336,7 @@ return main
                 box.addView(menuRow("New Keyboard", pNewKb, {
                     putBool("new_kb", it)
                     rebuildKeepMenu()
-                 }, { openMenu(6) }))
+                }, null))
                 box.addView(menuRow("Keyboard settings", null, null, { openMenu(5) }))
                 box.addView(menuButton("Set send position", true) { setSendPosition() })
             }
@@ -1398,22 +1388,6 @@ return main
                     SendAccessibilityService.instance?.resetSpot()
                 })
             }
-            6 -> {
-    box.addView(menuTitle("NEW KEYBOARD"))
-    box.addView(menuRow("Old Keyboard", !pNewKb, {
-        putBool("new_kb", !it)
-        rebuildKeepMenu()
-    }, null))
-    for ((i, name) in listOf("Left", "Beech", "Right").withIndex()) {
-        box.addView(menuButton(name, pOldPos == i) {
-            putInt("old_pos", i)
-            rebuildKeepMenu()
-        })
-    }
-    stepperRow(box, "Side buttons ki chaudai", { "$pOldW" },
-        { putInt("old_w", pOldW - 1); rebuildKeepMenu() },
-        { putInt("old_w", pOldW + 1); rebuildKeepMenu() })
-}
             else -> {
                 box.addView(menuTitle("KEYBOARD SETTINGS"))
                 stepperRow(box, "Keyboard height", { "$KEY_H" },
