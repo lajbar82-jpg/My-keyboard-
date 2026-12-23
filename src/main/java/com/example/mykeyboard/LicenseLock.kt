@@ -28,9 +28,10 @@ object LicenseLock {
 
     // ---- Account (email) ----
     fun email(ctx: Context): String = p(ctx).getString("email", "") ?: ""
+    private fun passHash(ctx: Context): String = p(ctx).getString("ph", "") ?: ""
     fun loggedIn(ctx: Context): Boolean = email(ctx).isNotEmpty()
     fun logout(ctx: Context) {
-        p(ctx).edit().remove("email").remove("tok").apply()
+        p(ctx).edit().remove("email").remove("ph").remove("tok").apply()
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -51,9 +52,10 @@ object LicenseLock {
     // Result: OK / EXISTS / ERR
     fun signup(ctx: Context, email: String, pass: String, done: (String) -> Unit) {
         val em = email.trim().lowercase()
+        val hash = sha(pass + SALT)
         Thread {
-            val r = call("action=signup&email=${enc(em)}&pass=${enc(sha(pass + SALT))}")
-            if (r == "OK") p(ctx).edit().putString("email", em).apply()
+            val r = call("action=signup&email=${enc(em)}&pass=${enc(hash)}")
+            if (r == "OK") p(ctx).edit().putString("email", em).putString("ph", hash).apply()
             done(r)
         }.start()
     }
@@ -63,11 +65,13 @@ object LicenseLock {
     // Approved ho to is mobile par bhi seedha unlock ho jata hai (code ya approval page nahi aata).
     fun login(ctx: Context, email: String, pass: String, done: (String) -> Unit) {
         val em = email.trim().lowercase()
+        val hash = sha(pass + SALT)
         Thread {
-            val r = call("action=login&email=${enc(em)}&pass=${enc(sha(pass + SALT))}")
+            val r = call("action=login&email=${enc(em)}&pass=${enc(hash)}")
             if (r == "OK") {
-                p(ctx).edit().putString("email", em).apply()
-                if (call("action=approved&email=${enc(em)}&device=${enc(deviceId(ctx))}") == "OK") {
+                p(ctx).edit().putString("email", em).putString("ph", hash).apply()
+                val q = "action=approved&email=${enc(em)}&device=${enc(deviceId(ctx))}&pass=${enc(hash)}"
+                if (call(q) == "OK") {
                     p(ctx).edit().putString("tok", token(ctx)).apply()
                 }
             }
@@ -78,7 +82,7 @@ object LicenseLock {
     // Approval page ka "Check approval" button: admin ne approve kiya ho to unlock.
     // Result: OK / NO / BLOCKED / EXPIRED / ERR
     fun checkApproved(ctx: Context, done: (String) -> Unit) {
-        val q = "action=approved&email=${enc(email(ctx))}&device=${enc(deviceId(ctx))}"
+        val q = "action=approved&email=${enc(email(ctx))}&device=${enc(deviceId(ctx))}&pass=${enc(passHash(ctx))}"
         Thread {
             val r = call(q)
             if (r == "OK") p(ctx).edit().putString("tok", token(ctx)).apply()
